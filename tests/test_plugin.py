@@ -1065,3 +1065,49 @@ def test_concurrent_price_checks_never_read_each_others_page(monkeypatch, tmp_pa
     for q in queries:
         assert results[q]["ok"] is True, results[q]
         assert [row["title"] for row in results[q]["sample"]] == [q]
+
+
+@pytest.mark.parametrize("diagnosis", ["site_slow", "gate"])
+@pytest.mark.parametrize("cooldown", [0, 10])
+def test_timeout_cooldown(monkeypatch, tmp_path, diagnosis, cooldown):
+    from ebay_plugin import tools as tools_mod
+    from ebay_plugin.browser import BrowserTimeout
+
+    monkeypatch.setattr(tools_mod, "core_factory", lambda: None)
+    ts, b = _tools(
+        monkeypatch,
+        _GOOD_PAGE,
+        {
+            "history_db": str(tmp_path / "history.db"),
+            "unreachable_cooldown_min": cooldown,
+        },
+    )
+    call = ts["ebay_price_check"].invoke
+    assert json.loads(call({"query": "cached"}))["ok"]
+    b.payload = BrowserTimeout("eval timed out", step="eval", diagnosis=diagnosis)
+    for _ in range(2):
+        failure = json.loads(call({"query": "failed", "fresh": True}))
+        assert failure["error_kind"] == "timeout"
+        assert failure["timeout_step"] == "eval"
+        assert failure["diagnosis"] == diagnosis
+    count = len(b.opened)
+    result = json.loads(call({"query": "failed", "fresh": True}))
+    assert result["error_kind"] == ("ebay_unreachable" if cooldown else "timeout")
+    assert len(b.opened) == count + (0 if cooldown else 1)
+    assert json.loads(call({"query": "cached"}))["ok"]
+    b._ebay_cooldown["until"] = 0
+    b.payload = _GOOD_PAGE
+    assert json.loads(call({"query": "success", "fresh": True}))["ok"]
+    assert b._ebay_cooldown["count"] == 0
+
+
+def test_legacy_timeout_json():
+    from ebay_plugin.browser import BrowserTimeout
+    from ebay_plugin.tools import _NEXT_STEP, _failure
+
+    assert _failure(BrowserTimeout("old")) == {
+        "ok": False,
+        "error": "old",
+        "error_kind": "timeout",
+        "next_step": _NEXT_STEP["timeout"],
+    }

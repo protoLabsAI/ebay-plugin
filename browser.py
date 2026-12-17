@@ -80,6 +80,11 @@ class BrowserError(RuntimeError):
 class BrowserTimeout(BrowserError):
     kind = "timeout"
 
+    def __init__(self, message, *, step=None, diagnosis=None, tab_url=None, tab_title=None):
+        super().__init__(message)
+        self.step, self.diagnosis = step, diagnosis
+        self.tab_url, self.tab_title = tab_url, tab_title
+
 
 class BrowserWall(BrowserError):
     kind = "wall"
@@ -212,7 +217,8 @@ class Browser:
         try:
             self.focus_own_tab()
         except BrowserError as exc:
-            raise type(exc)(f"could not start the browser: {exc}") from None
+            exc.args = (f"could not start the browser: {exc}",)
+            raise
         self._session_ready = True
 
     def close(self) -> None:
@@ -230,8 +236,8 @@ class Browser:
         lines = [ln for ln in (res.stderr or res.stdout or "").strip().splitlines() if ln.strip()]
         return lines[-1].lstrip("✗ ").strip() if lines else "no output from the browser CLI"
 
-    def _tabs(self) -> list[dict]:
-        res = _run(self._tab_cmd("list", "--json"), timeout=self.timeout_s)
+    def _tabs(self, timeout=None) -> list[dict]:
+        res = _run(self._tab_cmd("list", "--json"), timeout=self.timeout_s if timeout is None else timeout)
         if not res.ok:
             return []
         try:
@@ -240,6 +246,37 @@ class Browser:
             return []
         tabs = (payload.get("data") or {}).get("tabs") if isinstance(payload, dict) else None
         return tabs if isinstance(tabs, list) else []
+
+    def _timeout(self, step, message):
+        diagnosis, url, title = None, None, None
+        if step in {"open", "eval"}:
+            diagnosis = "browser_stuck"
+            try:
+                tab = next(t for t in self._tabs(3.0) if t.get("label") == self.tab_label)
+                url, title = tab.get("url"), tab.get("title")
+                from urllib.parse import urlparse
+
+                host = urlparse(url or "").hostname or ""
+                if host.startswith("ebay.") or ".ebay." in host:
+                    diagnosis = "site_slow"
+                    if any(x in url.lower() for x in ("signin", "captcha", "challenge", "splashui")):
+                        diagnosis = "gate"
+            except Exception:
+                pass
+        hints = {
+            "browser_stuck": "browser not responding — the tab will be recreated",
+            "site_slow": "eBay is slow or throttling — back off before retrying",
+            "gate": "Complete sign-in or verification in the browser before retrying",
+        }
+        if diagnosis == "browser_stuck":
+            self._recreate_tab = True
+        return BrowserTimeout(
+            f"{step}: {message}" + (f"; {hints[diagnosis]}" if diagnosis else ""),
+            step=step,
+            diagnosis=diagnosis,
+            tab_url=url,
+            tab_title=title,
+        )
 
     @staticmethod
     def is_panel(tab: dict) -> bool:
@@ -266,6 +303,9 @@ class Browser:
         """Make the plugin's labelled tab the active one: ``"switched"`` when it existed,
         ``"created"`` when it had to be opened (first use, a relaunched browser, or the
         operator closed it). Raises with the CLI's own reason when neither works."""
+        if getattr(self, "_recreate_tab", False):
+            self._recreate_tab = False
+            self.reset_tab()
         if _run(self._tab_cmd(self.tab_label), timeout=self.timeout_s).ok:
             return "switched"
         res = _run(self._tab_cmd("new", "--label", self.tab_label), timeout=self.timeout_s)
@@ -279,7 +319,7 @@ class Browser:
                 log.warning("[ebay] the plugin's browser tab would not take focus — replaced it")
                 return "recreated"
         if not res.ok:
-            raise (BrowserTimeout if _timed_out(res) else BrowserError)(self._last_line(res))
+            raise self._timeout("tab", self._last_line(res)) if _timed_out(res) else BrowserError(self._last_line(res))
         return "created"
 
     def reset_tab(self) -> None:
@@ -301,7 +341,8 @@ class Browser:
         try:
             self.focus_own_tab()
         except BrowserError as exc:
-            raise type(exc)(f"could not switch to the plugin's browser tab: {exc}") from None
+            exc.args = (f"could not switch to the plugin's browser tab: {exc}",)
+            raise
         # Flags on every navigation: a daemon that died (an operator's `close`, a newer
         # CLI's idle timeout) respawns with our profile instead of a blank one.
         res = _run(self._open_cmd(url), timeout=self.nav_timeout_s)
@@ -319,12 +360,13 @@ class Browser:
                 self.focus_own_tab()
             res = _run(self._open_cmd(url), timeout=self.nav_timeout_s)
             if not res.ok and _timed_out(res):
-                raise BrowserTimeout(
-                    f"{url} did not load within {self.nav_timeout_s:.0f}s, twice (the second time in a fresh tab)"
+                raise self._timeout(
+                    "open",
+                    f"{url} did not load within {self.nav_timeout_s:.0f}s, twice (the second time in a fresh tab)",
                 )
         if not res.ok:
-            cls = BrowserTimeout if _timed_out(res) else BrowserError
-            raise cls(f"could not open {url}: {(res.stderr or res.stdout).strip()}")
+            message = f"could not open {url}: {(res.stderr or res.stdout).strip()}"
+            raise self._timeout("open", message) if _timed_out(res) else BrowserError(message)
 
     def wait_for(self, selector: str, *, timeout_s: float | None = None) -> bool:
         """Block until ``selector`` appears. ``True`` if it did.
@@ -364,10 +406,12 @@ class Browser:
                 args, input=script, capture_output=True, text=True, timeout=self.timeout_s
             )
         except subprocess.TimeoutExpired:
-            raise BrowserTimeout(f"page script timed out after {self.timeout_s:.0f}s") from None
+            raise self._timeout("eval", f"page script timed out after {self.timeout_s:.0f}s") from None
         except FileNotFoundError:
             raise BrowserUnavailable(f"{self.binary!r} not found on PATH") from None
         if p.returncode != 0:
+            if _timed_out(Result(False, p.stdout or "", p.stderr or "")):
+                raise self._timeout("eval", (p.stderr or p.stdout).strip())
             raise BrowserError(f"page script failed: {(p.stderr or p.stdout).strip()}")
         return _parse_cli_json(p.stdout)
 

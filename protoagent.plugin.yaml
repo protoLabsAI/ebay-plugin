@@ -68,6 +68,7 @@ config:
   # condition) inside this window is answered from the last check, with no browser trip, and
   # says so (`cached`). The tools' fresh=true skips it. 0 turns it off.
   cache_ttl_min: 360
+  unreachable_cooldown_min: 10
   # Minimum gap between navigations. Politeness, not evasion: it keeps a research loop from
   # hitting the site faster than a person would. Raise it if eBay starts serving challenges.
   min_interval_s: 1.5
