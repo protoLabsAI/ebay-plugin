@@ -387,3 +387,57 @@ def test_quartiles_use_one_nearest_rank_rule():
     rows = [Listing("t", "u", float(p), None, "$", 0.0, "", "", True) for p in (10, 20, 30, 40)]
     stats = summarize(rows)
     assert (stats["p25"], stats["p75"], stats["high"]) == (10, 30, 40)
+
+
+@pytest.mark.parametrize(
+    "url,diagnosis",
+    [
+        ("https://www.ebay.com/sch/i.html", "site_slow"),
+        ("https://signin.ebay.com/", "gate"),
+        ("https://www.ebay.com/splashui/captcha", "gate"),
+        ("about:blank", "browser_stuck"),
+        (None, "browser_stuck"),
+    ],
+)
+def test_timeout_diagnostics(monkeypatch, url, diagnosis):
+    calls = []
+
+    def run(args, *, timeout, **kw):
+        calls.append((args, timeout))
+        if args[1:3] == ["tab", "list"]:
+            if url is None:
+                return browser_mod.Result(False, "", "timed out after 3s")
+            return browser_mod.Result(
+                True,
+                json.dumps({"success": True, "data": {"tabs": [{"label": "ebaytab", "url": url, "title": "test"}]}}),
+                "",
+            )
+        return browser_mod.Result(args[1] != "open", "", "timed out after 35s")
+
+    monkeypatch.setattr(browser_mod, "_run", run)
+    b = Browser(min_interval_s=0)
+    b._session_ready = True
+    with pytest.raises(BrowserTimeout) as caught:
+        b.open("https://www.ebay.com/sch/i.html")
+    assert caught.value.step == "open"
+    assert caught.value.diagnosis == diagnosis
+    assert calls[-1][1] == 3
+    assert "open" in str(caught.value)
+    if diagnosis == "site_slow":
+        assert "back off" in str(caught.value)
+
+
+def test_eval_timeout_step(monkeypatch):
+    import subprocess
+
+    b = Browser()
+    b._session_ready = True
+
+    def fail(*args, **kwargs):
+        raise subprocess.TimeoutExpired("eval", 60)
+
+    monkeypatch.setattr(browser_mod.subprocess, "run", fail)
+    monkeypatch.setattr(browser_mod, "_run", lambda *a, **kw: browser_mod.Result(False, "", "timeout"))
+    with pytest.raises(BrowserTimeout) as caught:
+        b.eval_json("1")
+    assert caught.value.step == "eval"

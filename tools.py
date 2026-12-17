@@ -32,7 +32,7 @@ import time
 from urllib.parse import parse_qs, unquote_plus, urlparse
 
 from . import amazon
-from .browser import Browser, BrowserError, BrowserWall
+from .browser import Browser, BrowserError, BrowserTimeout, BrowserWall
 from .coreclient import CoreBrowser, core_factory
 from .extract import RESULT_JS, SESSION_JS, Listing, effective_condition, normalize, search_url, summarize
 from .fees import Costs, breakeven_price, net_proceeds, schedule_from_config
@@ -71,6 +71,7 @@ class EbayError(RuntimeError):
 #: read (a bug to report). The audit behind it: timeouts used to read like any other error, so
 #: the agent retried a stuck browser for minutes, or reported it as a market finding.
 _NEXT_STEP = {
+    "ebay_unreachable": "Stop the batch and try later; eBay is unreachable during the cooldown.",
     "timeout": (
         "The browser did not respond in time — a stuck browser tab or the site not answering. This is "
         "NOT a sign-in wall, a bot check or a market finding. The plugin already retried once in a fresh "
@@ -95,6 +96,17 @@ def _failure(exc: Exception) -> dict:
     out = {"ok": False, "error": str(exc), "error_kind": kind, "next_step": _NEXT_STEP.get(kind, _NEXT_STEP["browser"])}
     if isinstance(exc, BrowserWall) and exc.wall_kind:
         out["wall"] = exc.wall_kind
+    if isinstance(exc, BrowserTimeout) and exc.step:
+        out["timeout_step"] = exc.step
+        if exc.diagnosis:
+            out["diagnosis"] = exc.diagnosis
+            out["next_step"] = {
+                "browser_stuck": "Browser not responding — retry with a recreated tab.",
+                "site_slow": "eBay is slow or throttling — back off before retrying.",
+                "gate": "Complete sign-in or verification in the browser before retrying.",
+            }[exc.diagnosis]
+        if exc.tab_url:
+            out["tab_url"] = exc.tab_url
     return out
 
 
@@ -227,10 +239,31 @@ def _read_page(
         return _settle(browser, script, data, url) if settle else data
 
     with _session_lock(browser):
-        data = attempt()
-        if _hijacked(data, url):
-            browser.refocus()
+        state = getattr(browser, "_ebay_cooldown", None)
+        tracked = state is not None and urlparse(url).hostname == browser._ebay_domain
+        if tracked:
+            if time.monotonic() < state["until"]:
+                raise EbayError("eBay is unreachable; try later.", "ebay_unreachable")
+            if state["until"]:
+                state.update(count=0, until=0)
+        try:
             data = attempt()
+            if _hijacked(data, url):
+                browser.refocus()
+                data = attempt()
+        except BrowserTimeout as exc:
+            if tracked:
+                state["count"] = state["count"] + 1 if exc.diagnosis in {"site_slow", "gate"} else 0
+                if state["count"] >= 2 and state["seconds"] > 0:
+                    state["until"] = time.monotonic() + state["seconds"]
+            raise
+        except Exception:
+            if tracked:
+                state.update(count=0, until=0)
+            raise
+        else:
+            if tracked:
+                state.update(count=0, until=0)
     if not isinstance(data, dict):
         raise EbayError(f"unexpected response while reading {url}", "page")
     if strict and _hijacked(data, url):
@@ -491,21 +524,28 @@ def build_tools(cfg: dict):
     # reload hands out a NEW factory (with core's new lock table), which must not keep the old one.
     core: dict = {"factory": None, "browser": None}
 
+    cooldown = {"count": 0, "until": 0, "seconds": float(cfg.get("unreachable_cooldown_min", 10)) * 60}
+
+    def _configure(browser):
+        browser._ebay_cooldown = cooldown
+        browser._ebay_domain = cfg.get("domain") or "www.ebay.com"
+        return browser
+
     def _browser():
         """Core's hardened browser client when the host offers it (``agent_browser.client``),
         else this plugin's own CLI wrapper — looked up per call (coreclient module doc)."""
         factory = core_factory()
         if factory is None:
-            return shared
+            return _configure(shared)
         if core["factory"] is not factory:
             try:
                 core["browser"] = CoreBrowser(factory, **opts)
                 core["factory"] = factory
             except Exception:  # noqa: BLE001 — a client that won't build must not take the tools down
                 log.exception("[ebay] the core browser client could not be built; using the plugin's own")
-                return shared
+                return _configure(shared)
             log.info("[ebay] driving the browser through core's agent_browser.client")
-        return core["browser"]
+        return _configure(core["browser"])
 
     domain = cfg.get("domain") or "www.ebay.com"
     max_results = int(cfg.get("max_results", 60))
