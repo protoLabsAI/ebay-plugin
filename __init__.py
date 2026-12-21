@@ -1,4 +1,4 @@
-"""ebay — price research on eBay through a signed-in browser session.
+"""ebay — Seller Hub drafts, deal monitoring and marketplace price research.
 
 ``register()`` is the only place plugin code runs. Host-only imports stay lazy so the test
 suite imports every module with no protoAgent host present.
@@ -17,7 +17,12 @@ def register(registry) -> None:
     try:
         from .tools import build_tools
 
-        for t in build_tools(cfg):
+        for t in build_tools(
+            cfg,
+            plugin_id=getattr(registry, "plugin_id", "ebay"),
+            save_media=getattr(registry, "save_media", None),
+            report_gap=getattr(registry, "report_setup_gap", None),
+        ):
             registry.register_tool(t)
     except Exception:  # noqa: BLE001 — one bad contribution must not sink the rest
         log.exception("[ebay] registering tools failed")

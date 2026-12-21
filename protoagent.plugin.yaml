@@ -1,31 +1,25 @@
 id: ebay
-name: Marketplace prices (eBay + Amazon, via browser)
-version: 0.5.0
+name: eBay Merchant
+version: 0.6.0
 description: >-
-  Price research across eBay and Amazon — what an item actually SOLD for on eBay, what it
-  is being asked on both, and where today's price sits against what we've recorded before.
-  Returns median/quartile statistics plus the underlying listings, and nets a sale out
-  after eBay's fees, so a pricing decision rests on numbers rather than impressions.
-
-  Driven through a real signed-in browser (the `agent-browser` CLI), not the eBay API: the
-  sold-comps data lives behind eBay's Marketplace Insights API, which is Limited Release and
-  closed to new applicants, while the same data is plainly visible in the web UI to a
-  signed-in user. Consequences: the browser must be HEADED with a persistent profile (eBay
-  serves headless browsers an error page), and you sign in by hand once — the profile keeps
-  you signed in. No API keys, and this plugin never handles your credentials.
-
-  Requires the `agent-browser` binary on PATH (`npm i -g agent-browser && agent-browser
-  install`). On a protoAgent core whose `agent_browser` plugin offers the
-  `agent_browser.client` service, the browser is driven through core's hardened client (output
-  cap, process-group kill, CLI resolution, typed timeouts and walls); on an older core, through
-  this plugin's own CLI wrapper. Same session, profile, launch options and tab either way.
-  Ships DISABLED; enable with `plugins: { enabled: [ebay] }`.
+  Create unpublished US Seller Hub drafts, estimate net proceeds, compare sold prices,
+  find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
+  let deal checks run without a browser. Direct drafts require seller OAuth. Sold comparisons, Amazon prices and keyless searches
+  use agent-browser with a persistent signed-in profile. Never publishes, bids or buys.
 enabled: false
 repository: https://github.com/protoLabsAI/ebay-plugin
-min_protoagent_version: "0.27.0"
+min_protoagent_version: "0.148.0"
 
 config_section: ebay
 config:
+  client_id: ""
+  client_secret: ""
+  seller_token: ""
+  seller_refresh: false
+  use_browse: false
+  delivery_zip: ""
+  watch_cron: ""
+  watch_timezone: ""
   # The agent-browser CLI on PATH (override for a pinned path).
   binary: agent-browser
   # Named browser session, so eBay work doesn't fight another plugin over the default one.
@@ -75,10 +69,22 @@ config:
   # Cap on listings returned by one call (a results page holds ~60).
   max_results: 60
 
+secrets: [client_id, client_secret, seller_token]
+settings:
+  - { key: profile, label: "Browser profile", type: path, path_kind: dir, description: "Persistent agent-browser profile for sold comparisons and keyless searches." }
+  - { key: client_id, label: "Production App ID", type: secret, description: "Optional. Supply both credentials to use the eBay Browse API for deals and watches." }
+  - { key: client_secret, label: "Production Cert ID", type: secret, description: "The eBay application secret. Enter it here only." }
+  - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Optional. Production user token with sell.inventory for unpublished Seller Hub drafts. Leave blank for CSV export only." }
+  - { key: seller_refresh, label: "Use seller refresh token", type: bool, description: "Enable if the seller token is a refresh token. Requires the matching App ID and Cert ID." }
+  - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
+  - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
+  - { key: watch_cron, label: "Check saved searches", type: string, description: "Leave blank for manual checks. Set a five-field cron such as 0 9 * * * for daily checks at 9 am. Without API credentials this opens your browser." }
+  - { key: watch_timezone, label: "Watch timezone", type: string, description: "IANA timezone such as America/Los_Angeles. Blank uses UTC." }
+
 capabilities:
   # Declarative only (ADR 0071) — stated so the install review is honest about blast radius.
   # The browser subprocess is outside protoAgent's in-process egress fence (ADR 0008): a
   # browser it drives can reach any site the profile can.
   network: ["*.ebay.com", "*.amazon.com"]
-  filesystem: scoped   # the browser profile dir only
+  filesystem: scoped   # browser profile, draft files, local price and watch history
   subprocess: true     # shells out to the agent-browser CLI

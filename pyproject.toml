@@ -1,7 +1,7 @@
 [project]
 name = "ebay-plugin"
-version = "0.5.0"
-description = "Marketplace price research (eBay + Amazon) + seller economics for protoAgent, via a browser session"
+version = "0.6.0"
+description = "eBay listing preparation, deal watches and marketplace price research for protoAgent"
 requires-python = ">=3.11"
 license = "MIT"
 

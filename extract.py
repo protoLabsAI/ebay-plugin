@@ -46,6 +46,7 @@ def search_url(
     sold: bool = False,
     sort: str = "best_match",
     condition: str = "any",
+    buy_now: bool = False,
     max_price: float | None = None,
     min_price: float | None = None,
 ) -> str:
@@ -62,6 +63,8 @@ def search_url(
     if sold:
         params["LH_Sold"] = "1"
         params["LH_Complete"] = "1"
+    if buy_now:
+        params["LH_BIN"] = "1"
     if sort_code := SORTS.get(sort):
         params["_sop"] = sort_code
     if cond := CONDITIONS[effective_condition(condition)]:
@@ -169,7 +172,7 @@ def clean_title(text: str) -> str:
     return _TITLE_NOISE.sub("", (text or "").strip()).strip()
 
 
-def normalize(raw_rows: list[dict], *, sold: bool) -> tuple[list[Listing], int]:
+def normalize(raw_rows: list[dict], *, sold: bool, deals: bool = False) -> tuple[list[Listing], int]:
     """Turn the page script's raw strings into typed rows.
 
     Returns ``(listings, dropped)``. ``dropped`` counts rows with no usable price — they are
@@ -185,6 +188,21 @@ def normalize(raw_rows: list[dict], *, sold: bool) -> tuple[list[Listing], int]:
         if not title or low is None:
             dropped += 1
             continue
+        if deals:
+            # Keep the normal comp extractor permissive. A deal alert needs positive
+            # evidence of a fixed price and of the entire delivery charge.
+            shipping = (r.get("shipping") or "").strip()
+            amount = r"(?:US\s*|USD\s*)?\$\s*(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?"
+            delivery = r"(?:delivery|shipping|postage)"
+            if (
+                not r.get("buy_now")
+                or r.get("auction")
+                or r.get("sold_date", "").lower().startswith("sold")
+                or not re.fullmatch(amount, r.get("price", "").strip())
+                or not re.fullmatch(rf"(?:free|\+?\s*{amount})\s+{delivery}", shipping, re.I)
+            ):
+                dropped += 1
+                continue
         ship_low, _, _ = parse_money(r.get("shipping") or "")
         if ship_low is None and _is_free_shipping(r.get("shipping") or ""):
             ship_low = 0.0
@@ -325,6 +343,8 @@ RESULT_JS = r"""
       // Sold rows carry a "Sold <date>" caption; on the active view this is simply absent.
       sold_date: (attrs.find((t) => /^sold\b/i.test(t)) ||
                   pick(c, [".s-item__caption--signal", ".s-item__title--tagblock", ".s-card__caption"]) || ""),
+      buy_now: /\bbuy it now\b/i.test(c.innerText || attrs.join(" ")),
+      auction: /\b(?:bids?|auction)\b/i.test(c.innerText || attrs.join(" ")),
       attributes: attrs.slice(0, 10),
     });
   }

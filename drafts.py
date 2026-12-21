@@ -1,0 +1,211 @@
+"""Seller Hub draft feed. Only a generated one-row Draft CSV can reach eBay."""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+_API = "https://api.ebay.com"
+_TASKS = "/sell/feed/v1/task"
+_FOLDER = "https://www.ebay.com/sh/lst/drafts"
+_HEADERS = [
+    "Action(SiteID=US|Country=US|Currency=USD|Version=1193|CC=UTF-8)",
+    "Custom label (SKU)",
+    "Category ID",
+    "Title",
+    "Condition ID",
+    "Item photo URL",
+    "Description",
+    "Format",
+    "Quantity",
+    "Start price",
+]
+_SCHEMA = """CREATE TABLE IF NOT EXISTS seller_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    content BLOB UNIQUE NOT NULL,
+    task TEXT
+)"""
+
+
+class SellerError(RuntimeError):
+    kind = "seller"
+
+
+def _csv(draft, category_id, condition_id, photos):
+    if not re.fullmatch("[1-9][0-9]{0,9}", category_id):
+        raise ValueError("Provide a verified numeric US eBay category_id.")
+    if condition_id and not re.fullmatch("[1-9][0-9]{3}", condition_id):
+        raise ValueError("Use the category's numeric eBay condition_id or leave it blank.")
+    if len(photos) > 12 or len("|".join(photos)) > 2048:
+        raise ValueError("Supply at most 12 photo URLs, 2048 characters combined.")
+    for photo in photos:
+        url = urlsplit(photo)
+        if url.scheme != "https" or not url.hostname or url.username or re.search(r"[|\s]", photo):
+            raise ValueError("Use public HTTPS product photo URLs only, or add photos later in Seller Hub.")
+    if any(ord(c) < 32 for c in draft["sku"]):
+        raise ValueError("Use a single-line SKU without control characters.")
+    if any(text.startswith(("=", "+", "-", "@")) for text in (draft["sku"], draft["title"])):
+        raise ValueError("Avoid spreadsheet formula prefixes in the title and SKU.")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["#INFO Version=1.0.0 Template=eBay-draft-listings-template_US", *([""] * (len(_HEADERS) - 1))])
+    writer.writerow(_HEADERS)
+    description = "<br>".join(html.escape(line) for line in draft["description"].splitlines())
+    writer.writerow(
+        [
+            "Draft",
+            draft["sku"],
+            category_id,
+            draft["title"],
+            condition_id,
+            "|".join(photos),
+            description,
+            "FixedPrice",
+            draft["quantity"],
+            f"{draft['price']:.2f}",
+        ]
+    )
+    return output.getvalue().encode("utf-8")
+
+
+def _response(response, expected):
+    if response.status_code in (401, 403):
+        raise SellerError("Check the production seller token and sell.inventory permission in eBay Settings.")
+    if response.status_code not in expected:
+        raise SellerError(f"Seller feed request failed (HTTP {response.status_code}).")
+    return response
+
+
+def _auth(client, cfg):
+    token = str(cfg.get("seller_token") or "").strip()
+    if not token:
+        raise SellerError("Configure a production seller OAuth token in eBay Settings or use export for Seller Hub.")
+    if cfg.get("seller_refresh") is True:
+        if not cfg.get("client_id") or not cfg.get("client_secret"):
+            raise SellerError("A seller refresh token also requires App ID and Cert ID in Settings.")
+        response = _response(
+            client.post(
+                "/identity/v1/oauth2/token",
+                auth=(cfg["client_id"], cfg["client_secret"]),
+                data={
+                    "grant_type": "refresh_token",
+                    "refresh_token": token,
+                    "scope": "https://api.ebay.com/oauth/api_scope/sell.inventory",
+                },
+            ),
+            {200},
+        )
+        token = response.json().get("access_token")
+        if not token:
+            raise SellerError("eBay did not return a seller access token.")
+    return {"Authorization": "Bearer " + token, "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"}
+
+
+class Drafts:
+    def __init__(self, path):
+        self.path = Path(path).expanduser()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(_SCHEMA)
+
+    def stage(self, draft, category_id, condition_id, photos):
+        content = _csv(draft, category_id, condition_id, photos)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT OR IGNORE INTO seller_drafts(content) VALUES (?)", (content,))
+            return db.execute("SELECT id FROM seller_drafts WHERE content=?", (content,)).fetchone()[0]
+
+    def run(self, cfg, draft_id, action, save_media):
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("SELECT content,task FROM seller_drafts WHERE id=?", (draft_id,)).fetchone()
+        if not row:
+            raise ValueError("Unknown draft_id. Prepare the listing with a category_id first.")
+        content, task = row
+        result = {"ok": True, "draft_id": draft_id, "published": False, "seller_hub": _FOLDER}
+        if action == "export":
+            if not save_media:
+                raise SellerError("CSV export requires a host with media storage.")
+            ref = save_media(content, "text/csv")
+            return {
+                **result,
+                "csv": ref.url,
+                "task_id": task,
+                "state": "exported",
+                "next_step": "Upload once via Seller Hub Reports → Uploads. Check existing tasks before uploading.",
+            }
+        if action not in ("submit", "status"):
+            raise ValueError("Choose submit, status or export.")
+        if not task and action == "status":
+            return {**result, "state": "prepared"}
+        try:
+            with httpx.Client(base_url=_API, timeout=20, follow_redirects=False) as client:
+                headers = _auth(client, cfg)
+                if not task:
+                    response = _response(
+                        client.post(_TASKS, headers=headers, json={"feedType": "FX_LISTING", "schemaVersion": "1.0"}),
+                        {202},
+                    )
+                    path = urlsplit(response.headers.get("Location", "")).path
+                    match = re.fullmatch(r"/sell/feed/v1/task/([a-zA-Z0-9_-]+)", path)
+                    if not match:
+                        raise SellerError("eBay did not supply a usable feed task ID. No file was uploaded.")
+                    task = match[1]
+                    # Claim the upload before sending bytes. A crash, timeout or competing invocation
+                    # must never cause a second upload. An empty eBay task creates no draft.
+                    with closing(sqlite3.connect(self.path)) as db, db:
+                        claimed = db.execute(
+                            "UPDATE seller_drafts SET task=? WHERE id=? AND task IS NULL", (task, draft_id)
+                        ).rowcount
+                    if not claimed:
+                        raise SellerError("This draft already has a submission. Check its status.")
+                    _response(
+                        client.post(
+                            f"{_TASKS}/{task}/upload_file",
+                            headers=headers,
+                            files={"file": ("draft.csv", content, "text/csv")},
+                        ),
+                        {200, 202},
+                    )
+                    return {
+                        **result,
+                        "state": "submitted",
+                        "task_id": task,
+                        "next_step": "Processing. Use status to verify creation before reporting success.",
+                    }
+                response = _response(client.get(f"{_TASKS}/{task}", headers=headers), {200})
+                data = response.json()
+                if data.get("taskId") != task or data.get("feedType") != "FX_LISTING":
+                    raise SellerError("Unexpected eBay task response.")
+                status = data.get("status")
+                summary = data.get("uploadSummary") or {}
+                created = status == "COMPLETED" and summary.get("successCount") == 1 and not summary.get("failureCount")
+                return {
+                    **result,
+                    "ok": status not in {"COMPLETED_WITH_ERROR", "FAILED", "ABORTED"}
+                    and not summary.get("failureCount"),
+                    "task_id": task,
+                    "state": status,
+                    "draft_created": created,
+                    "next_step": "Review the draft in Seller Hub."
+                    if created
+                    else "Creation unconfirmed. Check Seller Hub Reports → Uploads before taking further action.",
+                }
+        except (httpx.HTTPError, ValueError, AttributeError, SellerError) as exc:
+            message = str(exc) if isinstance(exc, SellerError) else "Could not confirm the eBay feed response."
+            return {
+                **result,
+                "ok": False,
+                "error_kind": "seller",
+                "error": message,
+                "task_id": task,
+                "next_step": "Check status and Seller Hub Reports before retrying."
+                if task
+                else "Review seller setup or export the CSV.",
+            }

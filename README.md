@@ -1,28 +1,100 @@
-# marketplace price plugin (eBay + Amazon)
+# eBay Merchant for protoAgent
 
-Price research for [protoAgent](https://github.com/protoLabsAI/protoAgent) — **what an
-item actually sold for**, and **what you'd keep after fees**.
+Prepare unpublished US Seller Hub drafts, check prices against sold listings, estimate
+profit, and watch for Buy It Now deals. The plugin never publishes, reprices, bids, buys,
+contacts buyers or changes orders.
 
-```
-ebay_price_and_profit("nintendo switch oled", item_cost=120, shipping_cost=12)
+## Start here
 
-  stats        median $200.75   p25–p75 $170.49–$225.99   (60 sold comps)
-  breakeven    $155.32
-  at median    sale $200.75 → fees $27.70 → net $41.05 (20.4%)
-```
+Install and enable the plugin in Settings → Plugins. From a terminal, run
+`protoagent plugin install https://github.com/protoLabsAI/ebay-plugin`, then enable `ebay`.
+The four Merchant tools are available from 0.6.0. Try asking the agent the following.
 
-## Why a browser and not the eBay API
+- “Draft a listing for KIT-1 using its Inventory photos and target. Show me what’s missing.”
+- “Save this as an unpublished eBay draft. Leave it for me to finish.”
+- “Find used boxed teams under $25 including delivery. Check the contents against the sold comps.”
+- “Watch this search, check now, and tell me whether automatic checks are running.”
 
-The number a seller prices against is **sold** comps. That data lives behind eBay's
-Marketplace Insights API, which eBay lists as **Limited Release and closed to new
-applicants** — while the same data is plainly visible in the normal web UI to a signed-in
-user. So this drives a real signed-in browser (the
-[`agent-browser`](https://www.npmjs.com/package/agent-browser) CLI) instead of an API.
+### Get a draft into Seller Hub
 
-No developer keys, no OAuth, and the plugin never handles your credentials — you sign in by
-hand, once, in a browser window.
+1. Confirm the item, condition, quantity, price basis and numeric US category ID. With
+   Inventory installed, the agent can pull the item and photos, and save copy there.
+   `ebay_prepare_listing` stages a fixed-price feed locally once it has the category ID.
+   The title, condition-first description, quantity, category, SKU and price go into the
+   draft with optional condition ID and public image URLs. Costs and pricing evidence stay local.
+2. Choose how to deliver it. With no API credentials, ask for the CSV and upload it in
+   [Seller Hub Reports](https://www.ebay.com/sh/reports/uploads) → Uploads. For direct submission,
+   put a production eBay **user** OAuth token with `sell.inventory` scope in Settings → Plugins →
+   eBay Merchant → Seller OAuth token. A browser login or application token cannot authorize
+   a seller feed. For a refresh token, also enable **Use seller refresh token** and supply
+   the matching production App ID and Cert ID. Keep credentials out of chat.
+   See [eBay authorization](https://developer.ebay.com/develop/guides/sell/authorization).
+3. Ask the agent to submit the draft. `ebay_seller_draft` uses the
+   [Sell Feed API](https://developer.ebay.com/api-docs/sell/static/feed/fx-feeds-quick-reference.html)
+   with a single [Draft row](https://pages.ebay.com/sh/reports/help/create-listings-bulk/).
+   Submission returns a task ID. Check status until eBay confirms one successful record.
+   The same staged file reuses its task even after a timeout. On an uncertain or failed
+   upload check Reports before uploading a corrected file. A CSV uploaded manually is
+   invisible to the plugin, so choose only one delivery method.
+4. Review [Seller Hub Drafts](https://www.ebay.com/sh/lst/drafts). Add local photos, required
+   item specifics, postage and returns there. Publish yourself. Record the live URL in
+   Inventory only after publication.
 
-**What that costs, stated plainly:**
+### Find and watch deals
+
+Use `ebay_find_deals` for a fresh search. `ebay_watch` saves up to 20 searches per
+agent with a USD ceiling and any, new or used condition. **Save** does not run the first check.
+Ask to **check** a single watch ID or all active searches, **list**, see **history**,
+**pause**, **resume**, or **remove** a watch and its history. Saved searches share the
+agent's local price database with staged draft files. Use a separate database per seller.
+
+The search covers one page of US Buy It Now offers. Unknown delivery costs, ranges,
+auctions and non-USD offers are excluded. Verify the exact kit, variation, delivery and tax
+before buying. History keeps the lowest comparable total per successful check, even if
+above budget. Alerts cover first matches and new lows per item across the preceding 30
+successful checks for that watch, comparing the same source. A failed search stops the
+batch and leaves earlier readings intact.
+
+- **Browser** uses the existing profile by default. Use only where authorized.
+- **Browse API** uses the optional production App ID and Cert ID in plugin settings.
+  Turn on **Use Browse API** to run deals and watches through [Browse](https://developer.ebay.com/develop/api/buy/browse_api).
+  Set Delivery ZIP for better shipping estimates. Confirm the application has production
+  Browse access. An API error stops the check without opening a browser.
+- **Recurring checks** are off until you set **Check saved searches** to a five-field
+  cron such as `0 9 * * *` and optionally **Watch timezone** to `America/Los_Angeles`
+  (default UTC). This schedules one agent turn for all active watches and uses the model
+  on every run. Results appear in Activity. Pausing or removing the last active search
+  cancels the job. Clear the cron to return to manual checks.
+
+## Seller account setup and cost
+
+The [eBay Developers Program](https://developer.ebay.com/signin?tab=register) has free
+standard API access subject to [usage limits](https://developer.ebay.com/develop/api/sell/api_call_limits).
+[Seller fees](https://www.ebay.com/sellercenter/selling/start-selling-on-ebay/seller-fees)
+apply when listing and selling. Recurring checks also use your configured model.
+
+1. Register and verify a developer account. In [Application Keys](https://developer.ebay.com/my/keys),
+   name your app and create a **Production** keyset for the real seller account.
+2. Follow eBay's [marketplace account deletion instructions](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion)
+   if the production keyset needs activation. This plugin stores eBay price history,
+   listing IDs and task IDs. Do not claim that no eBay data is stored. The plugin does
+   not host a public notification endpoint.
+3. For a first test, use **User Tokens** next to the Production App ID. In **Get a User
+   Token Here**, select OAuth and sign in to the intended seller account. Verify that
+   the permissions include `sell.inventory`. Save the resulting user token in the
+   plugin as described above. Leave **Use seller refresh token** off. The portal
+   access token lasts at most two hours.
+4. For long-term use, configure an OAuth redirect in the developer portal and use
+   [eBay's authorization code flow](https://developer.ebay.com/develop/guides/sell/authorization)
+   for the seller's consent. Exchange the code for tokens using the matching Production app.
+   Use the refresh token and credentials per step 2 of the draft procedure.
+5. [Production Buy API access](https://developer.ebay.com/api-docs/buy/static/buy-requirements.html)
+   has separate eligibility requirements. Leave **Use Browse API** off unless approved.
+
+## Browser price research
+
+For sold prices, sign in once in a persistent, headed browser profile. Sold searches
+use the browser regardless of Browse settings.
 
 | | |
 |---|---|
@@ -36,11 +108,10 @@ This plugin makes **no attempt to defeat bot detection** — no proxy rotation, 
 spoofing, no CAPTCHA solving. It drives a normal browser at a human pace. When eBay asks for
 verification, the tools say so and hand it to you.
 
-## Setup
+### Browser setup
 
 ```bash
 npm i -g agent-browser && agent-browser install       # the browser CLI
-protoagent plugin install https://github.com/protoLabsAI/ebay-plugin
 ```
 
 ```yaml
@@ -86,6 +157,10 @@ or passkey login needs none of this.
 
 | tool | what it's for |
 |---|---|
+| `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
+| `ebay_seller_draft` | Submit, check or export the unpublished draft. |
+| `ebay_find_deals` | Rank current offers by item price plus delivery. |
+| `ebay_watch` | Manage, check and review saved searches. |
 | `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |
 | `ebay_price_check` | Median/quartile stats for an item. Sold by default; `sold=False` for asking prices. |
 | `ebay_net_proceeds` | Itemized fees, costs, net and margin for one sale. |
@@ -170,17 +245,13 @@ provided for sales taken *outside* eBay.
   so it starts empty and accumulates from the day you enable it. Gaps mean nobody searched,
   not that the price held steady. Reconstructing history before that needs a paid third party
   (Keepa and similar).
-- **No listing management.** Nothing here publishes a listing, changes a live price, contacts
-  a buyer or touches an order. Seller-side automation is deliberately deferred until the
-  Seller Hub markup can be verified against a signed-in session — guessing at it is precisely
-  the mistake that produced three defects during this plugin's own development.
 - **No sell-through rate.** Sold comps show what sold, never how many didn't.
 
 ## Development
 
 ```bash
 pip install -r requirements-dev.txt
-pytest -q          # 209 tests, no protoAgent host and no browser required
+pytest -q          # no live seller, protoAgent host or browser required
 ruff check . && ruff format --check .
 ```
 
