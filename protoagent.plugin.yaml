@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.6.0
+version: 0.6.1
 description: >-
   Create unpublished US Seller Hub drafts, estimate net proceeds, compare sold prices,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
@@ -72,7 +72,7 @@ config:
 secrets: [client_id, client_secret, seller_token]
 settings:
   - { key: profile, label: "Browser profile", type: path, path_kind: dir, description: "Persistent agent-browser profile for sold comparisons and keyless searches." }
-  - { key: client_id, label: "Production App ID", type: secret, description: "Optional. Supply both credentials to use the eBay Browse API for deals and watches." }
+  - { key: client_id, label: "Production App ID", type: secret, description: "Pair with Cert ID for deletion verification and optional Browse searches." }
   - { key: client_secret, label: "Production Cert ID", type: secret, description: "The eBay application secret. Enter it here only." }
   - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Optional. Production user token with sell.inventory for unpublished Seller Hub drafts. Leave blank for CSV export only." }
   - { key: seller_refresh, label: "Use seller refresh token", type: bool, description: "Enable if the seller token is a refresh token. Requires the matching App ID and Cert ID." }
@@ -85,6 +85,6 @@ capabilities:
   # Declarative only (ADR 0071) — stated so the install review is honest about blast radius.
   # The browser subprocess is outside protoAgent's in-process egress fence (ADR 0008): a
   # browser it drives can reach any site the profile can.
-  network: ["*.ebay.com", "*.amazon.com"]
-  filesystem: scoped   # browser profile, draft files, local price and watch history
+  network: ["*.ebay.com", "*.amazon.com", "*.workers.dev"]
+  filesystem: scoped   # browser profile, draft files, local price and watch history, deletion reviews
   subprocess: true     # shells out to the agent-browser CLI

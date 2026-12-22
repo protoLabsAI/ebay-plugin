@@ -77,8 +77,8 @@ apply when listing and selling. Recurring checks also use your configured model.
    name your app and create a **Production** keyset for the real seller account.
 2. Follow eBay's [marketplace account deletion instructions](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion)
    if the production keyset needs activation. This plugin stores eBay price history,
-   listing IDs and task IDs. Do not claim that no eBay data is stored. The plugin does
-   not host a public notification endpoint.
+   listing IDs and task IDs. Do not claim that no eBay data is stored. Deploy the [account deletion Worker](account-deletion/README.md) and configure
+   Merchant to verify deliveries locally. Review verified notices promptly.
 3. For a first test, use **User Tokens** next to the Production App ID. In **Get a User
    Token Here**, select OAuth and sign in to the intended seller account. Verify that
    the permissions include `sell.inventory`. Save the resulting user token in the

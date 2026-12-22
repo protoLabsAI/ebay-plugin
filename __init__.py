@@ -32,4 +32,13 @@ def register(registry) -> None:
     except Exception:  # noqa: BLE001
         log.exception("[ebay] registering skills failed")
 
+    if hasattr(registry, "register_surface") and hasattr(registry, "report_setup_gap"):
+        try:
+            from .deletion import register_relay
+
+            register_relay(registry, cfg)
+        except Exception:
+            registry.report_setup_gap(
+                "deletion", "Could not start the eBay account deletion receiver. Check the local relay configuration."
+            )
     log.info("[ebay] registered")
