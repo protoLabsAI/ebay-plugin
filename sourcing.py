@@ -33,6 +33,7 @@ def filters(
     postage=None,
     min_profit=0,
     all_words=False,
+    exclude_phrases="",
 ):
     """A zero ceiling means any price. Strict applies to delivered USD, before tax."""
     seller = seller.strip()
@@ -46,6 +47,9 @@ def filters(
         raise ValueError("A seller-only discount needs an explicit resale estimate.")
     if min_profit and postage is None:
         raise ValueError("Supply outbound postage to filter on estimated profit.")
+    if len(exclude_phrases) > 300:
+        raise ValueError("Use up to 300 characters of comma-separated title exclusions.")
+    excluded = sorted({phrase.strip().casefold() for phrase in exclude_phrases.split(",") if phrase.strip()})
     if strict and not max_total:
         raise ValueError("A strict price limit needs a maximum.")
     return dict(
@@ -60,6 +64,7 @@ def filters(
         postage=None if postage is None else cents(postage) / 100,
         min_profit=cents(min_profit) / 100,
         all_words=all_words,
+        **({"exclude_phrases": ", ".join(excluded)} if excluded else {}),
     )
 
 
@@ -103,6 +108,11 @@ def evaluate(watch, rows, total, ref, cfg):
     listings = []
     details = {}
     words = re.findall(r"\w+", watch["query"].casefold())
+    excluded = [
+        re.findall(r"\w+", phrase.casefold())
+        for phrase in watch.get("exclude_phrases", "").split(",")
+        if phrase.strip()
+    ]
     for row in rows:
         country = (row.get("itemLocation") or {}).get("country", "")
         user = (row.get("seller") or {}).get("username", "")
@@ -113,7 +123,11 @@ def evaluate(watch, rows, total, ref, cfg):
         item = _listing(row)
         if not item:
             continue
-        if watch.get("all_words") and not set(words).issubset(re.findall(r"\w+", item.title.casefold())):
+        tokens = re.findall(r"\w+", item.title.casefold())
+        if watch.get("all_words") and not set(words).issubset(tokens):
+            continue
+        title = " " + " ".join(tokens) + " "
+        if any(" " + " ".join(phrase) + " " in title for phrase in excluded if phrase):
             continue
         listings.append(item)
         details[item.url] = {

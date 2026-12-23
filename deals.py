@@ -60,6 +60,7 @@ def register(registry, monitor):
         us_only: bool = False
         strict: bool = False
         all_words: bool = False
+        exclude_phrases: str = ""
         discount_pct: float = 0
         resale: float = 0
         postage: float | None = None

@@ -75,7 +75,8 @@ You can always open **Alerts** or ask Merchant to show recent deal alerts in cha
   results while the agent runs. Check your API quota when running many watches. Allow
   roughly 30 seconds of scheduling jitter plus network time. Listings can sell between checks.
 - Use a seller username, keywords or both. Select **Located in the US** for a physical US
-  item location. **All words in title** requires each search word as a whole title word.
+  item location. **All words in title** requires each search word as a whole title word. Enter comma-separated title exclusions such as
+  `box only, incomplete` to skip specific phrases, ignoring case and punctuation.
   Limits cover price plus stated delivery, before tax. Choose **Strictly below limit** to
   exclude equality. Leave the limit blank for any price. Unknown shipping, non-USD offers,
   auctions and variation groups are excluded.

@@ -1310,13 +1310,14 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         us_only: bool = False,
         strict: bool = False,
         all_words: bool = False,
+        exclude_phrases: str = "",
         discount_pct: float = 0,
         resale: float = 0,
         postage: float | None = None,
         min_profit: float = 0,
         alert_id: int = 0,
     ) -> str:
-        """Manage eBay Buy It Now watches. save uses query and/or seller. max_total includes shipping before tax, 0 for no ceiling in native mode. strict=true means strictly less. us_only requires US item location. all_words requires exact title tokens. condition any/new/used. Optional discount_pct below a recent exact sold median or supplied resale estimate. Supply outbound postage for estimated profit or min_profit. Check schedule.armed and needs_reference. check refreshes one or all. list, pause, resume, remove, history use watch_id. alerts shows recent cards, alert_id pages before that ID. read marks through alert_id. Never buys."""
+        """Manage eBay Buy It Now watches. save uses query and/or seller. max_total includes shipping before tax, 0 for no ceiling in native mode. strict=true means strictly less. us_only requires US item location. all_words requires exact title tokens. exclude_phrases skips comma-separated title phrases such as box only, incomplete. condition any/new/used. Optional discount_pct below a recent exact sold median or supplied resale estimate. Supply outbound postage for estimated profit or min_profit. Check schedule.armed and needs_reference. check refreshes one or all. list, pause, resume, remove, history use watch_id. alerts shows recent cards, alert_id pages before that ID. read marks through alert_id. Never buys."""
         try:
             if monitor.native or action in ("alerts", "read"):
                 data = monitor.manage(
@@ -1330,6 +1331,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
                     us_only=us_only,
                     strict=strict,
                     all_words=all_words,
+                    exclude_phrases=exclude_phrases,
                     discount_pct=discount_pct,
                     resale=resale,
                     postage=postage,
@@ -1344,7 +1346,15 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
                         return text + "\n" + monitor.encode(KIND, props)
                 return text
             if action == "save" and (
-                seller or us_only or strict or all_words or discount_pct or resale or postage is not None or min_profit
+                seller
+                or us_only
+                or strict
+                or all_words
+                or exclude_phrases
+                or discount_pct
+                or resale
+                or postage is not None
+                or min_profit
             ):
                 raise ValueError("Enable native Browse and set a sourcing interval for advanced watch filters.")
             store = _store()

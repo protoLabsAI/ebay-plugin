@@ -294,3 +294,39 @@ def test_notification_failure_preserves_cards(live, monkeypatch):
     mon.manage("save", **SPEC)
     assert mon.check()["new_alerts"] == 1
     assert gaps["notifications"] and mon.dashboard()["unread"] == 1
+
+
+def test_watch_excludes_partial_sets_as_title_phrases(live):
+    mon, state = live
+    tool = next(t for t in build_tools(mon.cfg, monitor=mon) if t.name == "ebay_watch")
+    saved = json.loads(
+        tool.invoke(
+            dict(
+                action="save",
+                query="Orks Battleforce",
+                all_words=True,
+                max_total=199.99,
+                strict=True,
+                us_only=True,
+                exclude_phrases="from battleforce, no box, Incomplete, box art",
+            )
+        )
+    )
+    assert saved["ok"]
+    state["rows"] = [
+        item("184", str(i), title=t)
+        for i, t in enumerate(
+            [
+                "Orks Trukk from Battleforce",
+                "Orks Battleforce • NO-BOX",
+                "Orks Battleforce Incomplete!",
+                "Orks Battleforce Box art",
+                "Warhammer 40,000 Orks Battleforce Armoured Blitzmob",
+                "Orks Battleforce boxed set",
+                "Death Guard Battleforce",
+            ]
+        )
+    ]
+    result = mon.check()
+    assert result["new_alerts"] == 2
+    assert {o["item_id"] for o in result["checks"][0]["alerts"]} == {"4", "5"}

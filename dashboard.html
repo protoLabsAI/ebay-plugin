@@ -11,7 +11,7 @@ body{margin:0;background:var(--pl-color-bg);color:var(--pl-color-fg);font:var(--
 main{max-width:1160px;margin:auto;padding:clamp(12px,3vw,30px)}
 header,.bar,.actions,.stats{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 header{margin-bottom:20px}.grow{flex:1;min-width:135px}
-h1,h2,h3,p{margin:0}h1{font-size:23px;letter-spacing:-.7px}h2{font-size:16px}h3{font-size:15px;overflow-wrap:anywhere}
+h1,h2,h3,p{margin:0}h1{font-size:23px;letter-spacing:-.7px}h2{font-size:16px}h3{font-size:15px;overflow-wrap:anywhere}.meta{overflow-wrap:anywhere}
 small,.muted,.meta{font-size:12px;color:var(--pl-color-fg-muted)}
 .bar{justify-content:space-between}.actions{gap:6px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);padding:16px 0;border-block:1px solid var(--pl-color-border);margin-bottom:20px}
@@ -48,6 +48,7 @@ summary{cursor:pointer}.watch .meta{margin-top:6px}.price{font-size:17px;font-we
 <label>Condition<select name="condition" class="pl-input"><option value="any">Any condition</option><option value="new">New</option><option value="used">Used</option></select></label>
 <label>Max delivered USD<input class="pl-input" type="number" name="max_total" min="0.01" step="0.01" placeholder="No limit"></label>
 </div>
+<label>Exclude title phrases, separated by commas<input class="pl-input" name="exclude_phrases" maxlength="300" placeholder="Box only, incomplete, parts only"></label>
 <div class="checks"><label><input type="checkbox" name="us_only" checked>Located in the US</label><label><input type="checkbox" name="strict">Strictly below limit</label><label><input type="checkbox" name="all_words">All words in title</label></div>
 <details><summary>Resale and profit filters</summary><div class="fields">
 <label>Resale target $<input class="pl-input" type="number" name="resale" min="0.01" step=".01" placeholder="Saved sold median"></label>
@@ -71,7 +72,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 let limit=50, data, kit, busy=false, mode="alerts", booted=false;
 function watch(w) {
   const s=w.snapshot, low=s?.lowest_total, cap=w.max_total;
-  const tags=[w.us_only?"US only":"Any location",w.condition==="any"?"Any condition":w.condition,w.seller?"Seller "+w.seller:"",w.all_words?"All title words":"",w.discount_pct?w.discount_pct+"% below target":"",w.min_profit?"Min profit "+money(w.min_profit):"",w.resale?"Target "+money(w.resale):""];
+  const tags=[w.us_only?"US only":"Any location",w.condition==="any"?"Any condition":w.condition,w.seller?"Seller "+w.seller:"",w.all_words?"All title words":"",w.exclude_phrases?"Exclude "+w.exclude_phrases:"",w.discount_pct?w.discount_pct+"% below target":"",w.min_profit?"Min profit "+money(w.min_profit):"",w.resale?"Target "+money(w.resale):""];
   const label=!cap?"Any price":(w.strict?"Under ":"Up to ")+money(cap);
   const when=w.last_check?"Checked "+stamp(w.last_check.checked_at):"Awaiting first check";
   const button=(a,t)=>'<button class="pl-btn pl-btn--sm" data-id="'+Number(w.watch_id)+'" data-action="'+a+'">'+t+'</button>';

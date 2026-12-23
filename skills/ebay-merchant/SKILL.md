@@ -65,7 +65,7 @@ account. A seller can have active listings without a paid eBay Store subscriptio
   **Use Browse API** and **Native sourcing interval (minutes)**. Avoid duplicate scheduled jobs.
 - For native watches use seller and/or query. Set us_only for physical US location,
   strict for under a maximum, and all_words for exact title terms. Leave condition at
-  any unless specified. max_total=0 means no ceiling. First check includes existing
+  any unless specified. Use exclude_phrases for comma-separated title exclusions such as box only, incomplete. max_total=0 means no ceiling. First check includes existing
   offers. Later alerts cover first sightings and lower delivered prices. Flag partial pages.
 - discount_pct uses an exact saved sold search or an explicit resale target. Set postage
   for profit estimates. Supply min_profit only when postage is known. If needs_reference
