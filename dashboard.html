@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>eBay Deals</title>
+<script>
+const BASE=location.pathname.split("/plugins/")[0];
+const css=document.createElement("link");css.rel="stylesheet";css.href=BASE+"/_ds/plugin-kit.css";document.head.append(css);
+</script>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--pl-color-bg);color:var(--pl-color-fg);font:var(--pl-font-size-sm)/1.45 var(--pl-font-sans)}
+main{max-width:1160px;margin:auto;padding:clamp(12px,3vw,30px)}
+header,.bar,.actions,.stats{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+header{margin-bottom:20px}.grow{flex:1;min-width:135px}
+h1,h2,h3,p{margin:0}h1{font-size:23px;letter-spacing:-.7px}h2{font-size:16px}h3{font-size:15px;overflow-wrap:anywhere}.meta{overflow-wrap:anywhere}
+small,.muted,.meta{font-size:12px;color:var(--pl-color-fg-muted)}
+.bar{justify-content:space-between}.actions{gap:6px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:16px 0;border-block:1px solid var(--pl-color-border);margin-bottom:20px}
+.stats div+div{border-left:1px solid var(--pl-color-border);padding-left:18px}
+.stats strong{display:block;font-size:23px;font-weight:600;font-variant-numeric:tabular-nums}
+.on{color:var(--pl-color-status-success)}.bad{color:var(--pl-color-status-error)}
+#message:not(:empty),#error:not(:empty){margin:10px 0}
+article,form,.empty{border-radius:12px;border:1px solid var(--pl-color-border);background:var(--pl-color-bg-raised);padding:16px;margin:12px 0}
+form{border-color:var(--pl-color-accent)}label{display:grid;gap:4px;font-size:12px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:12px;margin:12px 0}
+input,select{width:100%;min-width:0}.checks{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.checks label{display:flex;align-items:center;gap:6px}input[type=checkbox]{width:15px;height:15px;accent-color:var(--pl-color-accent)}
+summary{cursor:pointer}.watch .meta{margin-top:6px}.price{font-size:17px;font-weight:600;letter-spacing:-.3px}
+.track{margin:14px 0 9px;background:var(--pl-color-border);border-radius:6px;height:5px;position:relative}
+.track span{position:absolute;height:100%;background:var(--pl-color-accent);border-radius:6px}
+.track b{position:absolute;top:-3px;width:2px;height:11px;background:var(--pl-color-fg)}
+#feed{margin-top:22px}.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:12px;margin-top:12px}
+.offer{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0}
+.offer img{display:block;width:100%;height:155px;object-fit:contain;border-radius:7px;background:var(--pl-color-bg-inset)}
+.offer a{align-self:flex-start;margin-top:auto}.offer h3{font-size:14px}
+.tag{font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--pl-color-accent);font-weight:600}
+.empty{display:grid;gap:6px;background:transparent;border-style:dashed;padding:25px;text-align:center}
+#foot{margin-top:18px;max-width:80ch}
+@media(max-width:520px){header .grow{flex-basis:100%}.stats div+div{padding-left:9px}article{padding:13px}.stats strong{font-size:19px}.watch .actions{margin-top:6px}}
+</style></head>
+<body><main>
+<header><div class="grow"><h1>eBay Deals</h1><p id="status" class="muted">Loading saved searches…</p></div>
+<button class="pl-btn" id="check">Check now</button><button class="pl-btn pl-btn--primary" id="add">+ New watch</button></header>
+<div id="message" role="status"></div>
+<form id="new" hidden>
+<h2>Watch for listings</h2>
+<div class="fields">
+<label>Keywords<input class="pl-input" name="query" maxlength="100" placeholder="Product or model"></label>
+<label>Seller<input class="pl-input" name="seller" placeholder="Any seller" maxlength="64"></label>
+<label>Condition<select name="condition" class="pl-input"><option value="any">Any condition</option><option value="new">New</option><option value="used">Used</option></select></label>
+<label>Max delivered USD<input class="pl-input" type="number" name="max_total" min="0.01" step="0.01" placeholder="No limit"></label>
+</div>
+<label>Exclude title phrases, separated by commas<input class="pl-input" name="exclude_phrases" maxlength="300" placeholder="Box only, incomplete, parts only"></label>
+<div class="checks"><label><input type="checkbox" name="us_only" checked>Located in the US</label><label><input type="checkbox" name="strict">Strictly below limit</label><label><input type="checkbox" name="all_words">All words in title</label></div>
+<details><summary>Resale and profit filters</summary><div class="fields">
+<label>Resale target $<input class="pl-input" type="number" name="resale" min="0.01" step=".01" placeholder="Saved sold median"></label>
+<label>Min discount %<input class="pl-input" type="number" name="discount_pct" min="0" max="99.99" step=".01"></label>
+<label>Outbound postage $<input class="pl-input" type="number" name="postage" min="0" step=".01" placeholder="For profit estimate"></label>
+<label>Min profit $<input class="pl-input" type="number" name="min_profit" min="0" step=".01"></label>
+</div><p class="meta">Without a resale target, discount and profit filters require five comparable sales from an exact saved search in the last 30 days. Profit assumes resale at the target with seller-paid postage. Fees are estimates. Taxes and other expenses are excluded.</p></details>
+<p class="bad" role="alert" id="error"></p>
+<div class="actions"><button class="pl-btn pl-btn--primary" type="submit">Save watch</button><button class="pl-btn" type="button" id="cancel">Cancel</button></div>
+</form>
+<section id="stats" class="stats" hidden></section>
+<section><h2>Watchlist</h2><div id="list"></div></section>
+<section id="feed"><div class="bar"><div class="pl-tabs"><button id="alerts" class="pl-tab">Alerts</button><button id="matches" class="pl-tab">Latest matches</button></div>
+<button class="pl-btn pl-btn--sm" id="read">Mark all read</button></div><div id="cards"></div></section>
+<p class="meta" id="foot">US eBay Buy It Now listings with known shipping. USD totals are before tax. Verify contents, condition and delivery on eBay. Checks sample up to 200 newest results per watch. An alert records an observation, and availability may change.</p>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id), api="/api/plugins/ebay/deals";
+const money=n=>n==null?"—":"$"+Number(n).toFixed(2), stamp=d=>new Date(d).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let limit=50, data, kit, busy=false, mode="alerts", booted=false;
+function watch(w) {
+  const s=w.snapshot, low=s?.lowest_total, cap=w.max_total;
+  const tags=[w.us_only?"US only":"Any location",w.condition==="any"?"Any condition":w.condition,w.seller?"Seller "+w.seller:"",w.all_words?"All title words":"",w.exclude_phrases?"Exclude "+w.exclude_phrases:"",w.discount_pct?w.discount_pct+"% below target":"",w.min_profit?"Min profit "+money(w.min_profit):"",w.resale?"Target "+money(w.resale):""];
+  const label=!cap?"Any price":(w.strict?"Under ":"Up to ")+money(cap);
+  const when=w.last_check?"Checked "+stamp(w.last_check.checked_at):"Awaiting first check";
+  const button=(a,t)=>'<button class="pl-btn pl-btn--sm" data-id="'+Number(w.watch_id)+'" data-action="'+a+'">'+t+'</button>';
+  const range= Math.max(low,cap)*1.12;
+  return '<article class="watch"><div class="bar"><div class="grow"><h3>'+esc(w.query||w.seller)+'</h3><div class="meta">'+esc(tags.filter(Boolean).join(" · "))+'</div></div><div class="actions">'+
+    (w.paused?button("resume","Resume"):button("check","Check")+button("pause","Pause"))+button("remove","Remove")+'</div></div>'+
+    (cap&&low?'<div class="track" aria-hidden="true"><span style="width:'+low/range*100+'%"></span><b style="left:'+cap/range*100+'%"></b></div>':'')+
+    '<div class="bar"><div><span class="price">'+label+'</span> <small>delivered</small></div><span>'+(low==null?"No verified total":"Lowest "+money(low))+'</span></div>'+
+    '<div class="meta">'+esc([w.paused?"Paused":"",when,w.next_check?"Next ~"+stamp(w.next_check*1000):"",s?s.matches.length+" matches":"",s?.page.partial?"First 200 only":"",s?.reference?"Basis "+money(s.reference.amount)+" · "+s.reference.source:""].filter(Boolean).join(" · "))+'</div>'+
+    (w.error?'<p class="bad">'+esc(w.error)+' Last successful data shown if available.</p>':'')+
+    (s?.needs_reference?'<p class="bad">Waiting for a resale estimate or matching sold history. Price alerts are on hold.</p>':'')+'</article>';
+}
+function card(o){
+  const link="https://www.ebay.com/itm/"+encodeURIComponent(o.item_id);
+  const compare=o.reference?'<p>'+Math.abs(o.discount_pct)+(o.discount_pct<0?'% above ':'% below ')+money(o.reference.amount)+' · '+esc(o.reference.source)+(o.reference.count?" · "+Number(o.reference.count)+" sales on "+stamp(o.reference.observed_at):"")+'</p>':"";
+  const profit=o.profit==null?"":'<p>Est. profit '+money(o.profit)+'<br><small>Less '+money(o.fees)+' estimated fees and '+money(o.postage)+' postage. Before tax and other costs.</small></p>';
+  return '<article class="offer"><div class="bar"><span class="tag">'+esc((o.unread?"● ":"")+(o.reason||"Match"))+'</span><small>'+esc(stamp(o.seen_at))+'</small></div>'+
+    (o.photo?'<img alt="" loading="lazy" referrerpolicy="no-referrer" src="'+esc(o.photo)+'">':'')+'<h3>'+esc(o.title)+'</h3>'+
+    '<div><span class="price">'+money(o.total)+'</span> delivered '+(o.previous_low?'<s>'+money(o.previous_low)+'</s>':"")+'<div class="meta">'+money(o.price)+' + '+money(o.shipping)+' shipping</div></div>'+
+    '<small>'+esc([o.condition,o.country,o.seller_name].filter(Boolean).join(" · "))+'</small>'+compare+profit+
+    '<a class="pl-btn pl-btn--sm" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">View on eBay ↗</a></article>';
+}
+function render(){
+  if(!data)return;
+  const {schedule:s,watches:w,unread:n}=data, active=w.filter(x=>!x.paused);
+  const matches=active.flatMap(x=>(x.snapshot?.matches||[]).map(o=>({...o,seen_at:x.snapshot.checked_at})));
+  $("status").textContent=s.armed?"Monitoring every "+s.interval_minutes+" min · "+(s.desktop?"Mac alerts enabled":"In-app alerts"):s.message;
+  $("status").className=s.armed?"on":"muted";
+  $("stats").hidden=false;
+  $("stats").innerHTML=[["Watching",active.length],["Matches",matches.length],["Unread",n]].map(([t,v])=>'<div><span class="muted">'+t+'</span><strong>'+v+'</strong></div>').join("");
+  $("list").innerHTML=w.map(watch).join("")||'<div class="empty"><h3>Start with a product or seller</h3><p class="muted">Add a watch to track new offers and price drops.</p></div>';
+  $("read").hidden=!n||mode!=="alerts";
+  for(const id of ["matches","alerts"])$(id).setAttribute("aria-selected",String(id===mode));
+  const rows=mode==="alerts"?data.alerts:matches;
+  $("cards").innerHTML=rows.length?'<div class="cards">'+rows.slice(0,limit).map(card).join("")+'</div>'+(rows.length>limit?'<button id="more" class="pl-btn">Show more</button>':''):'<div class="empty"><h3>'+(mode==="alerts"?"No alerts yet":"No qualifying offers")+'</h3><p class="muted">New matches and lower prices will appear here.</p></div>';
+}
+async function request(body){
+  const r=await kit.apiFetch(api,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});
+  const d=await r.json();
+  if(!r.ok||!d.ok)throw Error(d.error||d.checks?.find(x=>x.error)?.error||(typeof d.detail==="string"?d.detail:"Check watch settings."));
+  return d;
+}
+async function update(body){
+  if(busy)return;
+  busy=true;
+  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  let error="";
+  if(body){$("message").textContent=body.action==="check"?"Checking eBay…":"Saving…";$("error").textContent="";}
+  try{
+    if(body){
+      const result=await request(body);
+      if(body.action==="save"){$("new").reset();$("new").hidden=true;}
+      $("message").textContent=body.action==="check"?result.new_alerts+(result.new_alerts===1?" new alert":" new alerts"): "Saved";
+    }
+  }catch(e){error=e.message;$("message").textContent="";}
+  try{data=await request();render();}catch(e){error=error||e.message;}
+  if(error)$(body?.action==="save"?"error":"message").textContent=error;
+  busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);
+}
+$("add").onclick=()=>{$("new").hidden=false;$("new").elements.query.focus();};
+$("cancel").onclick=()=>{$("new").hidden=true;};
+$("new").onsubmit=e=>{
+  e.preventDefault();
+  const body={action:"save"};
+  for(const el of e.target.elements)if(el.name&&el.value!=="")body[el.name]=el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value;
+  update(body);
+};
+$("cards").onclick=e=>{if(e.target.id==="more"){limit+=50;render();}};
+$("check").onclick=()=>update({action:"check"});
+$("list").onclick=e=>{
+  const b=e.target.closest("[data-action]");if(!b)return;
+  if(b.dataset.action==="remove"&&!b.dataset.confirmed){
+    b.dataset.confirmed="yes"; b.textContent="Confirm removal";
+    setTimeout(()=>{delete b.dataset.confirmed;b.textContent="Remove";},5000);return;
+  }
+  update({action:b.dataset.action,watch_id:Number(b.dataset.id)});
+};
+$("read").onclick=()=>update({action:"read",alert_id:data.alerts[0].alert_id});
+for(const id of ["alerts","matches"])$(id).onclick=()=>{mode=id;limit=50;render();};
+function boot(){if(booted)return;booted=true;update();setInterval(()=>{if(!document.hidden)update();},30000);}
+try{kit=await import(BASE+"/_ds/plugin-kit.js");kit.initPluginView(boot);setTimeout(boot,800);}
+catch{$("status").textContent="Could not load the console. Reload eBay Deals.";}
+</script></body></html>

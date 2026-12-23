@@ -238,3 +238,13 @@ def test_watch_survives_reload_alerts_once_and_skips_after_wall(monkeypatch):
     assert len(call("watch", action="history", watch_id=wid)["readings"]) == 3
     call("watch", action="remove", watch_id=wid)
     assert not call("watch", action="history", watch_id=wid)["ok"]
+
+
+def test_legacy_batch_skips_a_native_filter_and_keeps_basic_watches(monkeypatch):
+    call = _build(dict(use_browse=True, sourcing_minutes=5))
+    assert call("watch", action="save", query="kit", us_only=True)["ok"]
+    legacy = _build()
+    legacy("watch", action="save", **_SEARCH)
+    monkeypatch.setattr(tools, "_fetch", lambda *a, **k: ([], 0, dict(query_rewritten=False, headline_count=0)))
+    result = legacy("watch", action="check")
+    assert not result["checks"][0]["ok"] and result["checks"][1]["ok"]

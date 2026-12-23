@@ -506,7 +506,7 @@ def _as_bool(value, default: bool) -> bool:
     return bool(value)
 
 
-def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None, seller=None):
+def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None, seller=None, monitor=None):
     from langchain_core.tools import tool
 
     # ONE Browser for the whole tool set, not one per call. A fresh instance per invocation
@@ -1118,8 +1118,9 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
 
     from . import drafts, merchant, watches
     from .browse import Browse, BrowseError
+    from .sourcing import Monitor
 
-    browse = Browse(cfg)
+    browse = monitor.browse if monitor else Browse(cfg)
     if report_gap:
         report_gap("browse", browse.setup_gap())
         missing_app = cfg.get("seller_refresh") and not (cfg.get("client_id") and cfg.get("client_secret"))
@@ -1241,17 +1242,19 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         except failures as exc:
             return json.dumps(_failure(exc))
 
+    monitor = monitor or Monitor(cfg, _db_path, browse)
+
     def _store():
         return watches.Watches(_db_path())
 
     def _arm(saved):
         active = any(not w["paused"] for w in saved)
         try:
-            state = watches.schedule(cfg, plugin_id, active)
+            state = watches.schedule(cfg, plugin_id, active and not monitor.native)
         except Exception:
             state = {"armed": False, "message": "Scheduler unavailable. Check watches manually."}
         if report_gap:
-            problem = active and str(cfg.get("watch_cron") or "").strip() and not state["armed"]
+            problem = active and not monitor.native and str(cfg.get("watch_cron") or "").strip() and not state["armed"]
             report_gap("schedule", state["message"] if problem else None)
         return state
 
@@ -1268,6 +1271,10 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         results = []
         for w in active:
             wid = w["watch_id"]
+            if "us_only" in w:
+                problem = ValueError("Enable native Browse monitoring for this watch. Its filters require the API.")
+                results.append({"watch_id": wid, **_failure(problem)})
+                continue
             try:
                 result = _deals({k: w[k] for k in ("query", "condition", "max_total")})
                 alerts = store.record(wid, result)
@@ -1294,15 +1301,62 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
 
     @tool
     def ebay_watch(
-        action: str = "list", watch_id: int = 0, query: str = "", max_total: float = 0, condition: str = "any"
+        action: str = "list",
+        watch_id: int = 0,
+        query: str = "",
+        max_total: float = 0,
+        condition: str = "any",
+        seller: str = "",
+        us_only: bool = False,
+        strict: bool = False,
+        all_words: bool = False,
+        exclude_phrases: str = "",
+        discount_pct: float = 0,
+        resale: float = 0,
+        postage: float | None = None,
+        min_profit: float = 0,
+        alert_id: int = 0,
     ) -> str:
-        """Manage saved US deal searches. save needs query, max_total (USD including shipping before tax),
-        condition (any/new/used). Check schedule.armed before claiming recurring monitoring.
-        list shows IDs and last readings. check reads fresh offers for one ID or all active watches,
-        returning new matches and lower prices since prior checks. history shows the last 30 lows.
-        pause, resume, remove and history require a watch_id. Remove deletes that watch's history.
-        """
+        """Manage eBay Buy It Now watches. save uses query and/or seller. max_total includes shipping before tax, 0 for no ceiling in native mode. strict=true means strictly less. us_only requires US item location. all_words requires exact title tokens. exclude_phrases skips comma-separated title phrases such as box only, incomplete. condition any/new/used. Optional discount_pct below a recent exact sold median or supplied resale estimate. Supply outbound postage for estimated profit or min_profit. Check schedule.armed and needs_reference. check refreshes one or all. list, pause, resume, remove, history use watch_id. alerts shows recent cards, alert_id pages before that ID. read marks through alert_id. Never buys."""
         try:
+            if monitor.native or action in ("alerts", "read"):
+                data = monitor.manage(
+                    action,
+                    watch_id,
+                    alert_id,
+                    query=query,
+                    max_total=max_total,
+                    condition=condition,
+                    seller=seller,
+                    us_only=us_only,
+                    strict=strict,
+                    all_words=all_words,
+                    exclude_phrases=exclude_phrases,
+                    discount_pct=discount_pct,
+                    resale=resale,
+                    postage=postage,
+                    min_profit=min_profit,
+                )
+                text = json.dumps(data)
+                if action == "alerts" and data["alerts"] and monitor.encode:
+                    from .deals import KIND, cards, validate
+
+                    props = cards(data)
+                    if not validate(props):
+                        return text + "\n" + monitor.encode(KIND, props)
+                return text
+            if action == "save" and (
+                seller
+                or us_only
+                or strict
+                or all_words
+                or exclude_phrases
+                or discount_pct
+                or resale
+                or postage is not None
+                or min_profit
+            ):
+                raise ValueError("Enable native Browse and set a sourcing interval for advanced watch filters.")
             store = _store()
             if action == "check":
                 return json.dumps(_check(store, store.list(watch_id)))
