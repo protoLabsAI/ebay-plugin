@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import time
 from pathlib import Path
@@ -34,9 +35,17 @@ def _decode(value):
     return base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
 
 
+class ReviewBusy(Exception):
+    """Another receiver or the local screening job owns the queue."""
+
+
 class Relay:
     def __init__(self, root: Path, cfg):
         self.root = root
+        # Require a real boolean, matching the operator command. Reload after settings changes.
+        self.cfg = cfg
+        if root.is_symlink():
+            raise ValueError("Unsafe relay directory")
         connection = json.loads((root / "relay.json").read_text())
         url = urlsplit(connection["endpoint"])
         if url.scheme != "https" or not re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev", url.netloc):
@@ -96,7 +105,10 @@ class Relay:
         folder.mkdir(mode=0o700, exist_ok=True)
         digest = hashlib.sha256(notice["notificationId"].encode()).hexdigest()
         path = folder / (digest + ".json")
-        if path.exists():
+        flagged = self.root / "flagged"
+        if folder.is_symlink() or flagged.is_symlink() or path.is_symlink() or (flagged / path.name).is_symlink():
+            raise ValueError("Unsafe review directory")
+        if path.is_file() or (flagged / path.name).is_file():
             return
         fields = {k: notice["data"][k] for k in ("userId", "username", "eiasToken") if notice["data"].get(k)}
         with tempfile.NamedTemporaryFile(dir=folder, mode="w", delete=False) as tmp:
@@ -104,6 +116,41 @@ class Relay:
             tmp.flush()
             os.fsync(tmp.fileno())
         os.replace(tmp.name, path)
+
+    def _notices(self, name):
+        folder = self.root / name
+        if folder.is_symlink():
+            raise ValueError("Unsafe review directory")
+        try:
+            return [p for p in folder.iterdir() if p.name.endswith(".json")]
+        except FileNotFoundError:
+            return []
+
+    def status(self):
+        # Serialize acknowledgements and local disposition with the operator job.
+        lock_path = self.root / "receiver.lock"
+        if lock_path.is_symlink():
+            raise ValueError("Unsafe lock")
+        with contextlib.closing(sqlite3.connect(lock_path, timeout=0.25)) as lock:
+            try:
+                lock.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:
+                if getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY:
+                    raise ReviewBusy() from error
+                raise
+            count = self.drain()
+            flagged = len(self._notices("flagged"))
+            if self.cfg.get("deletion_auto_review") is True and count:
+                # Let the separate scheduled checker run before reporting a backlog.
+                count = sum(time.time() - p.lstat().st_mtime >= 900 for p in self._notices("review"))
+            if flagged:
+                return (
+                    f"eBay account deletions need attention. {flagged} possible matches in flagged, "
+                    f"{count} pending review. Check {self.root}."
+                )
+            if count:
+                return f"{count} verified eBay deletion notice(s) need review in {self.root / 'review'}."
+            return None
 
     def drain(self):
         with httpx.Client(base_url=_API, timeout=10, follow_redirects=False) as client:
@@ -120,7 +167,7 @@ class Relay:
                 ).raise_for_status()
                 if len(rows) < 100:
                     break
-        return sum(1 for _ in (self.root / "review").glob("*.json"))
+        return len(self._notices("review"))
 
 
 def register_relay(registry, cfg):
@@ -140,13 +187,18 @@ def register_relay(registry, cfg):
     async def poll():
         while not stop.is_set():
             try:
-                count = await asyncio.to_thread(relay.drain)
-                message = (
-                    f"{count} verified eBay deletion notice(s) need review in {root / 'review'}." if count else None
-                )
+                message = await asyncio.to_thread(relay.status)
+            except ReviewBusy:
+                # Preserve the last status until we can inspect the queue again.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=15)
+                continue
+            except sqlite3.Error:
+                message = "Could not access the local eBay deletion queue. Check storage and permissions. Will retry."
             except Exception:
                 message = "Could not verify the eBay deletion inbox. Check connectivity and production app credentials. Will retry."
-            registry.report_setup_gap("deletion", message)
+            if not stop.is_set():
+                registry.report_setup_gap("deletion", message)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), timeout=300)
 

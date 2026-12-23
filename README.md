@@ -110,7 +110,9 @@ apply when listing and selling. Only legacy scheduled agent checks use your conf
 2. Follow eBay's [marketplace account deletion instructions](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion)
    if the production keyset needs activation. This plugin stores eBay price history,
    listing IDs and task IDs. Do not claim that no eBay data is stored. Deploy the [account deletion Worker](account-deletion/README.md) and configure
-   Merchant to verify deliveries locally. Review verified notices promptly.
+   Merchant to verify deliveries locally. Review verified notices promptly. For installations
+   that keep records in the default local stores, an optional [scheduled screening job](account-deletion/README.md#optional-local-screening)
+   can clear verified nonmatches and flag possible matches for review.
 3. For a first test, use **User Tokens** next to the Production App ID. In **Get a User
    Token Here**, select OAuth and sign in to the intended seller account. Verify that
    the permissions include `sell.inventory`. Save the resulting user token in the
