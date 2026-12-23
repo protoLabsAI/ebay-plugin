@@ -5,6 +5,19 @@ description: Price an item against real eBay data — sold comps, how to narrow 
 
 # Pricing against eBay
 
+## Fast lookups
+
+For what *we sold* use `ebay_my_sales` and only comparable lines. Give the sale date,
+quantity and actual per-unit price in dollars. For our current prices use
+`ebay_my_listings`. Both read the seller account without a browser.
+
+For market evidence start with `ebay_saved_comps` using distinctive keywords. Cite
+the search, observation date and condition. Reuse relevant, recent results when
+appropriate. Flag rewritten searches and weak samples. Keep personal sales separate.
+If current market data was requested or the stored evidence is insufficient for a
+valuation, run the live check below. A cache miss can open a browser. Never report
+a saved search as a new observation.
+
 ## The one rule
 
 **Sold ≠ active.** Sold listings are what buyers paid. Active listings are what sellers

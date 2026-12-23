@@ -14,11 +14,21 @@ log = logging.getLogger("protoagent.plugins.ebay")
 def register(registry) -> None:
     cfg = registry.config or {}
 
+    seller = None
+    try:
+        from .seller import Seller
+
+        seller = Seller(cfg)
+        seller.register(registry)
+    except Exception:
+        log.exception("[ebay] registering seller services failed")
+
     try:
         from .tools import build_tools
 
         for t in build_tools(
             cfg,
+            seller=seller,
             plugin_id=getattr(registry, "plugin_id", "ebay"),
             save_media=getattr(registry, "save_media", None),
             report_gap=getattr(registry, "report_setup_gap", None),

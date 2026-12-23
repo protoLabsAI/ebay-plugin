@@ -506,7 +506,7 @@ def _as_bool(value, default: bool) -> bool:
     return bool(value)
 
 
-def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None):
+def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None, seller=None):
     from langchain_core.tools import tool
 
     # ONE Browser for the whole tool set, not one per call. A fresh instance per invocation
@@ -1334,7 +1334,11 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         except (OSError, sqlite3.Error):
             return json.dumps(_failure(EbayError("Unable to read or write saved eBay watches.", "storage")))
 
+    from .seller import Seller
+    from .seller_tools import build_seller_tools
+
     return [
+        *build_seller_tools(seller or Seller(cfg), _history, domain),
         ebay_prepare_listing,
         ebay_seller_draft,
         ebay_find_deals,

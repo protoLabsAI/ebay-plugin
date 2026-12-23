@@ -8,12 +8,32 @@ contacts buyers or changes orders.
 
 Install and enable the plugin in Settings → Plugins. From a terminal, run
 `protoagent plugin install https://github.com/protoLabsAI/ebay-plugin`, then enable `ebay`.
-The four Merchant tools are available from 0.6.0. Try asking the agent the following.
+Seller reports are available from 0.7.0. Try asking the agent the following.
 
 - “Draft a listing for KIT-1 using its Inventory photos and target. Show me what’s missing.”
 - “Save this as an unpublished eBay draft. Leave it for me to finish.”
 - “Find used boxed teams under $25 including delivery. Check the contents against the sold comps.”
 - “Watch this search, check now, and tell me whether automatic checks are running.”
+
+### Read your eBay account without a browser
+
+Ask “What sold last month?”, “Which listings have gone 30 days without a sale?” or
+“What stock needs a listing check?” The read-only US view uses Trading for the seller
+profile, all active listings and roughly 90 days of orders. The optional Finances API
+adds a signed USD ledger. Net activity includes held credits and label charges. Sale
+fees are already deducted. Purchases, payouts and inventory costs are excluded.
+
+Use a production seller OAuth grant with the base api_scope and optionally
+sell.finances. Configure the seller token as described below. Enable **Sync my seller
+account** for 30-minute background reads while the agent runs. Otherwise a seller
+query refreshes on demand. **Watch timezone** sets report dates, defaulting to UTC.
+The private seller-snapshot.json in plugin storage omits buyer details. A failed read
+can return flagged data up to 24 hours old. To clear it, disable sync and remove that file.
+
+Use Inventory 0.20+ on a host with plugin services for the eBay tab. It compares exact
+item IDs and SKUs without writing back to stock. A paid Store subscription is optional.
+`ebay_saved_comps` searches past marketplace sold checks locally. Fresh marketplace
+sold comparisons still use the browser. Your own sold prices come from `ebay_my_sales`.
 
 ### Get a draft into Seller Hub
 
@@ -157,6 +177,11 @@ or passkey login needs none of this.
 
 | tool | what it's for |
 |---|---|
+| `ebay_store` | Seller profile, active counts, sales, net activity and stock gaps. |
+| `ebay_my_listings` | Active prices, quantities, slow movers and Inventory matches. |
+| `ebay_my_sales` | Recent personal sales and actual unit prices, with flags for orders to exclude. |
+| `ebay_earnings` | Signed seller activity for a date range from eBay Finances. |
+| `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |

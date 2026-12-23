@@ -1,8 +1,8 @@
 id: ebay
 name: eBay Merchant
-version: 0.6.1
+version: 0.7.0
 description: >-
-  Create unpublished US Seller Hub drafts, estimate net proceeds, compare sold prices,
+  Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
   let deal checks run without a browser. Direct drafts require seller OAuth. Sold comparisons, Amazon prices and keyless searches
   use agent-browser with a persistent signed-in profile. Never publishes, bids or buys.
@@ -16,6 +16,7 @@ config:
   client_secret: ""
   seller_token: ""
   seller_refresh: false
+  seller_sync: false
   use_browse: false
   delivery_zip: ""
   watch_cron: ""
@@ -74,8 +75,9 @@ settings:
   - { key: profile, label: "Browser profile", type: path, path_kind: dir, description: "Persistent agent-browser profile for sold comparisons and keyless searches." }
   - { key: client_id, label: "Production App ID", type: secret, description: "Pair with Cert ID for deletion verification and optional Browse searches." }
   - { key: client_secret, label: "Production Cert ID", type: secret, description: "The eBay application secret. Enter it here only." }
-  - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Optional. Production user token with sell.inventory for unpublished Seller Hub drafts. Leave blank for CSV export only." }
+  - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Production user token for your seller account. Drafts require sell.inventory. Finances requires separate consent." }
   - { key: seller_refresh, label: "Use seller refresh token", type: bool, description: "Enable if the seller token is a refresh token. Requires the matching App ID and Cert ID." }
+  - { key: seller_sync, label: "Sync my seller account", type: bool, description: "Read active listings, recent orders and available Finances data every 30 minutes. Keep a local snapshot without buyer details. No eBay listing or Inventory edits." }
   - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
   - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
   - { key: watch_cron, label: "Check saved searches", type: string, description: "Leave blank for manual checks. Set a five-field cron such as 0 9 * * * for daily checks at 9 am. Without API credentials this opens your browser." }
