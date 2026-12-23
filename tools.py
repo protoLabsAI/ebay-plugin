@@ -1271,9 +1271,11 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         results = []
         for w in active:
             wid = w["watch_id"]
+            if "us_only" in w:
+                problem = ValueError("Enable native Browse monitoring for this watch. Its filters require the API.")
+                results.append({"watch_id": wid, **_failure(problem)})
+                continue
             try:
-                if "us_only" in w:
-                    raise ValueError("Enable native Browse monitoring for this watch. Its filters require the API.")
                 result = _deals({k: w[k] for k in ("query", "condition", "max_total")})
                 alerts = store.record(wid, result)
                 matches = result.pop("matches")

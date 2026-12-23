@@ -221,3 +221,76 @@ def test_api_and_card_boundary(live):
     props["offers"][0]["photo"] = "https://wrong.example/image"
     assert deals.validate(props)
     assert c.post(url, json={"action": "save", "unknown": 1}).status_code == 422
+
+
+def test_storage_fault_is_local_to_one_watch(live, monkeypatch):
+    import sqlite3
+
+    mon, state = live
+    mon.manage("save", **SPEC)
+    mon.manage("save", query="kit")
+
+    def evidence(watch, path):
+        if watch["watch_id"] == 1:
+            raise sqlite3.OperationalError("private details")
+
+    monkeypatch.setattr(sourcing, "reference", evidence)
+    result = mon.check()
+    assert not result["ok"] and result["checks"][1]["ok"]
+    assert "private details" not in str(result)
+    assert "storage" in mon.dashboard()["watches"][0]["error"]
+    with pytest.raises(ValueError, match="watch_id"):
+        mon.manage("history")
+
+
+def test_rate_limit_stops_batch_and_manual_retry(live):
+    mon, state = live
+    mon.manage("save", **SPEC)
+    mon.manage("save", query="kit")
+    state["code"] = 429
+    assert mon.check()["skipped"] == [2]
+    assert "cooldown" in mon.check()["error"]
+    assert len(state["calls"]) == 1
+
+
+@pytest.mark.parametrize("action", ["pause", "stop"])
+def test_pause_or_stop_during_request_cannot_publish(live, monkeypatch, action):
+    mon, state = live
+    wid = mon.manage("save", **SPEC)["watch_id"]
+
+    def during(watch):
+        if action == "pause":
+            mon.manage("pause", wid)
+        else:
+            mon.stopped.set()
+        return [item()], 1
+
+    monkeypatch.setattr(mon.browse, "newest", during)
+    assert mon.check()["new_alerts"] == 0
+    assert not mon.dashboard()["alerts"]
+
+
+def test_storage_denial_does_not_leak_database_details(live, monkeypatch):
+    mon, _ = live
+    app = FastAPI()
+    deals.register(SimpleNamespace(register_router=app.include_router), mon)
+
+    def error():
+        raise OSError("sensitive path")
+
+    monkeypatch.setattr(mon, "store", error)
+    c = TestClient(app)
+    url = "/api/plugins/ebay/deals"
+    for response in [c.get(url), c.post(url, json={"action": "list"})]:
+        assert response.status_code == 503 and "sensitive" not in response.text
+
+
+def test_notification_failure_preserves_cards(live, monkeypatch):
+    mon, _ = live
+    gaps = {}
+    mon.registry = SimpleNamespace(report_setup_gap=gaps.__setitem__)
+    monkeypatch.setattr(sourcing.sys, "platform", "darwin")
+    monkeypatch.setattr(sourcing, "desktop", lambda n: False)
+    mon.manage("save", **SPEC)
+    assert mon.check()["new_alerts"] == 1
+    assert gaps["notifications"] and mon.dashboard()["unread"] == 1

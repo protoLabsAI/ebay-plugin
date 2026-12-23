@@ -131,7 +131,7 @@ class Browse:
             # Browse requires a category or keyword even when a seller is specified.
             params["category_ids"] = "0"
         try:
-            with httpx.Client(base_url=_API, timeout=12, follow_redirects=False, trust_env=False) as client:
+            with httpx.Client(base_url=_API, timeout=12, follow_redirects=False) as client:
                 token = self.access_token(client)
                 headers["Authorization"] = "Bearer " + token
                 response = client.get("/buy/browse/v1/item_summary/search", params=params, headers=headers)

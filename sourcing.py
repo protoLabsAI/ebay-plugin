@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import math
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -157,7 +158,7 @@ def evaluate(watch, rows, total, ref, cfg):
                     costs=Costs(item_cost=cost, shipping_cost=watch["postage"]),
                     schedule=schedule_from_config(cfg.get("fees")),
                 )
-                if estimate["net"] < watch.get("min_profit", 0) and watch.get("min_profit"):
+                if watch.get("min_profit") and estimate["net"] < watch["min_profit"]:
                     continue
                 offer.update(
                     profit=estimate["net"],
@@ -276,9 +277,11 @@ class Monitor:
             wid = watch["watch_id"]
             if self.stopped.is_set():
                 break
-            if watch["paused"] or not store.claim(wid, self.minutes * 60 if due else 0, datetime.now(UTC).timestamp()):
-                continue
             try:
+                if watch["paused"] or not store.claim(
+                    wid, self.minutes * 60 if due else 0, datetime.now(UTC).timestamp()
+                ):
+                    continue
                 ref = reference(watch, self._path())
                 rows, total = self.browse.newest(watch)
                 result = evaluate(watch, rows, total, ref, self.cfg)
@@ -300,9 +303,21 @@ class Monitor:
                         alert_count=len(alerts),
                     )
                 )
-            except (BrowseError, ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+            except (
+                BrowseError,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+                ArithmeticError,
+                OSError,
+                sqlite3.Error,
+            ) as exc:
                 reason = str(exc) if isinstance(exc, BrowseError) else "Could not validate this watch or eBay response."
-                store.failed(wid, reason)
+                if isinstance(exc, (OSError, sqlite3.Error)):
+                    reason = "Local watch or price history storage unavailable. Will retry later."
+                with contextlib.suppress(sqlite3.Error, OSError):
+                    store.failed(wid, reason)
                 checks.append(dict(watch_id=wid, ok=False, error=reason))
                 if isinstance(exc, BrowseError) and ("rate limit" in reason or "denied" in reason):
                     self.next_retry = time.monotonic() + max(300, self.minutes * 60)
@@ -336,6 +351,8 @@ class Monitor:
         if action == "read":
             return dict(ok=True, marked=store.mark_read(alert_id, watch_id))
         if action == "history":
+            if watch_id <= 0:
+                raise ValueError("History requires a watch_id.")
             return dict(ok=True, readings=store.readings(watch_id))
         if action == "save":
             watch_id = store.save(filters(**options))
@@ -395,7 +412,7 @@ class Monitor:
                     try:
                         data = await asyncio.to_thread(self.check, due=True)
                         if data.get("checks"):
-                            issues = [s.get("error") for s in self.store().state().values() if s.get("error")]
+                            issues = [r["error"] for r in data["checks"] if not r["ok"]]
                             registry.report_setup_gap("sourcing", issues[0] if issues else None)
                     except Exception:
                         registry.report_setup_gap(
