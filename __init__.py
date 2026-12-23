@@ -14,11 +14,17 @@ log = logging.getLogger("protoagent.plugins.ebay")
 def register(registry) -> None:
     cfg = registry.config or {}
 
+    seller = None
     try:
         from .seller import Seller
-        from .tools import build_tools
 
         seller = Seller(cfg)
+        seller.register(registry)
+    except Exception:
+        log.exception("[ebay] registering seller services failed")
+
+    try:
+        from .tools import build_tools
 
         for t in build_tools(
             cfg,
@@ -28,7 +34,6 @@ def register(registry) -> None:
             report_gap=getattr(registry, "report_setup_gap", None),
         ):
             registry.register_tool(t)
-        seller.register(registry)
     except Exception:  # noqa: BLE001 — one bad contribution must not sink the rest
         log.exception("[ebay] registering tools failed")
 

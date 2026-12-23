@@ -177,6 +177,11 @@ or passkey login needs none of this.
 
 | tool | what it's for |
 |---|---|
+| `ebay_store` | Seller profile, active counts, sales, net activity and stock gaps. |
+| `ebay_my_listings` | Active prices, quantities, slow movers and Inventory matches. |
+| `ebay_my_sales` | Recent personal sales and actual unit prices, with flags for orders to exclude. |
+| `ebay_earnings` | Signed seller activity for a date range from eBay Finances. |
+| `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |

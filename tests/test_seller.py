@@ -63,6 +63,8 @@ def account(tmp_path, monkeypatch):
         assert b"Buyer" not in req.content and b"Address" not in req.content
         if method == "GetOrders":
             assert b"<OrderRole>Seller</OrderRole>" in req.content
+            assert b"Order.MonetaryDetails.Refunds.Refund.RefundStatus</OutputSelector>" in req.content
+            assert b"Order.TransactionArray.Transaction.ShippedTime</OutputSelector>" in req.content
             fields = PAGING + "<OrderArray>" + state["order"] + "</OrderArray>"
         elif method == "GetUser":
             fields = "<User><UserID>shop</UserID><Email>SECRET-BUYER</Email></User>"
@@ -148,7 +150,7 @@ def test_finance_permission_independent_and_wrong_seller_refused(account):
     "extra",
     [
         "<CancelStatus>CancelClosedNoRefund</CancelStatus>",
-        "<MonetaryDetails><Refund/></MonetaryDetails>",
+        "<MonetaryDetails><Refunds><Refund><RefundStatus>SUCCESS</RefundStatus></Refund></Refunds></MonetaryDetails>",
         "<CancelStatus>CancelRequested</CancelStatus>",
     ],
 )
@@ -229,3 +231,39 @@ def test_poll_is_opt_in_and_stoppable(account):
 
     asyncio.run(run())
     assert calls and offers["seller_snapshot"]()["ok"]
+
+
+@pytest.mark.parametrize("target", ["Order", "Transaction"])
+def test_shipped_and_refunded_lines(account, target):
+    seller, _, state = account
+    state["order"] = (
+        state["order"]
+        .replace(f"</{target}>", f"<ShippedTime>2026-05-01T03:00:00Z</ShippedTime></{target}>")
+        .replace(
+            "</Order>",
+            """<MonetaryDetails><Refunds>
+      <Refund><RefundStatus>FAILED</RefundStatus></Refund>
+      <Refund><RefundStatus>SUCCESS</RefundStatus></Refund>
+    </Refunds></MonetaryDetails></Order>""",
+        )
+    )
+    view = seller.inventory_view(refresh=True)
+    line = view["sales"][0]
+    assert line["shipped"] and line["refund_flag"] and not line["comparable"]
+    assert seller.query("store")["sales"]["item_gross_usd"] == 0
+
+
+def test_service_registered_even_when_tool_builder_fails(registry, monkeypatch):
+    import ebay_plugin
+    from ebay_plugin import tools
+
+    services = {}
+    registry.register_service = services.__setitem__
+
+    def fail(*a, **kw):
+        raise RuntimeError("unavailable")
+
+    monkeypatch.setattr(tools, "build_tools", fail)
+    ebay_plugin.register(registry)
+    assert "seller_snapshot" in services
+    assert not services["seller_snapshot"]()["ok"]

@@ -121,7 +121,7 @@ def _pages(client, token, *, orders=False, period=""):
                             "CancelStatus",
                             "PaidTime",
                             "ShippedTime",
-                            "MonetaryDetails.Refund.RefundStatus",
+                            "MonetaryDetails.Refunds.Refund.RefundStatus",
                         )
                     ],
                     *[
@@ -131,6 +131,7 @@ def _pages(client, token, *, orders=False, period=""):
                             "TransactionPrice",
                             "QuantityPurchased",
                             "Status.ReturnStatus",
+                            "ShippedTime",
                             "Item.ItemID",
                             "Item.Title",
                             "Item.SKU",
@@ -222,7 +223,12 @@ def _sales(orders, seller):
                 raise SellerError("Duplicate order line during sync. Try again.")
             seen.add(key)
             returned = t.findtext("Status/ReturnStatus") not in (None, "NotApplicable")
-            refunded = order.find("MonetaryDetails/Refund") is not None
+            # A partial refund cannot be allocated to individual units from these fields.
+            # Exclude the entire order conservatively, except failed refund attempts.
+            refunded = any(
+                refund.findtext("RefundStatus") != "FAILED"
+                for refund in order.findall("MonetaryDetails/Refunds/Refund")
+            )
             quantity = int(_required(t, "QuantityPurchased"))
             if quantity <= 0:
                 raise ValueError("Invalid quantity")
@@ -236,7 +242,7 @@ def _sales(orders, seller):
                 unit_cents=_usd(t.find("TransactionPrice")),
                 created=created,
                 paid=paid,
-                shipped=bool(t.findtext("ShippedTime")),
+                shipped=bool(t.findtext("ShippedTime") or order.findtext("ShippedTime")),
                 status=status,
                 cancellation=cancel,
                 return_flag=returned,

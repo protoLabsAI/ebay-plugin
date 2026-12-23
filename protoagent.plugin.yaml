@@ -2,7 +2,7 @@ id: ebay
 name: eBay Merchant
 version: 0.7.0
 description: >-
-  Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices,
+  Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
   let deal checks run without a browser. Direct drafts require seller OAuth. Sold comparisons, Amazon prices and keyless searches
   use agent-browser with a persistent signed-in profile. Never publishes, bids or buys.
