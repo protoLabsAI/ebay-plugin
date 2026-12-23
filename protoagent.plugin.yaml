@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.8.0
+version: 0.8.1
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
@@ -17,6 +17,7 @@ config:
   seller_token: ""
   seller_refresh: false
   seller_sync: false
+  deletion_auto_review: false
   use_browse: false
   delivery_zip: ""
   sourcing_minutes: 0
@@ -79,6 +80,7 @@ settings:
   - { key: client_secret, label: "Production Cert ID", type: secret, description: "The eBay application secret. Enter it here only." }
   - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Production user token for your seller account. Drafts require sell.inventory. Finances requires separate consent." }
   - { key: seller_refresh, label: "Use seller refresh token", type: bool, description: "Enable if the seller token is a refresh token. Requires the matching App ID and Cert ID." }
+  - { key: deletion_auto_review, label: "Screen verified account deletions", type: bool, description: "Allow the separately scheduled local screening job to clear verified nonmatches. Review possible matches and stalled notices. See the account deletion setup guide before enabling." }
   - { key: seller_sync, label: "Sync my seller account", type: bool, description: "Read active listings, recent orders and available Finances data every 30 minutes. Keep a local snapshot without buyer details. No eBay listing or Inventory edits." }
   - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
   - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
