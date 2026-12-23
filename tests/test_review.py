@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from ebay_plugin.deletion import Relay
+from ebay_plugin.deletion import Relay, ReviewBusy
 
 spec = importlib.util.spec_from_file_location("screen", Path(__file__).parents[1] / "account-deletion" / "screen.py")
 review = importlib.util.module_from_spec(spec)
@@ -168,3 +168,16 @@ def test_concurrent_price_change_preserves_receipts(agent, monkeypatch):
     with pytest.raises(review.Incomplete):
         review.screen(relay.root, review.sources(paths.instance_root, {}, {}))
     assert len(list((relay.root / "review").glob("*.json"))) == 1
+
+
+def test_active_screening_defers_delivery_without_reporting_an_ebay_error(agent, monkeypatch):
+    _, relay = agent
+    monkeypatch.setattr(Relay, "drain", lambda self: 0)
+    lock = sqlite3.connect(relay.root / "receiver.lock")
+    try:
+        lock.execute("BEGIN IMMEDIATE")
+        with pytest.raises(ReviewBusy):
+            relay.status()
+    finally:
+        lock.close()
+    assert relay.status() is None

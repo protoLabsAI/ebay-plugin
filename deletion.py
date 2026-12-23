@@ -35,10 +35,15 @@ def _decode(value):
     return base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
 
 
+class ReviewBusy(Exception):
+    """Another receiver or the local screening job owns the queue."""
+
+
 class Relay:
     def __init__(self, root: Path, cfg):
         self.root = root
-        self.auto_review = cfg.get("deletion_auto_review") is True
+        # Require a real boolean, matching the operator command. Reload after settings changes.
+        self.cfg = cfg
         if root.is_symlink():
             raise ValueError("Unsafe relay directory")
         connection = json.loads((root / "relay.json").read_text())
@@ -126,11 +131,16 @@ class Relay:
         lock_path = self.root / "receiver.lock"
         if lock_path.is_symlink():
             raise ValueError("Unsafe lock")
-        with contextlib.closing(sqlite3.connect(lock_path, timeout=5)) as lock:
-            lock.execute("BEGIN IMMEDIATE")
+        with contextlib.closing(sqlite3.connect(lock_path, timeout=0.25)) as lock:
+            try:
+                lock.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:
+                if getattr(error, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_BUSY:
+                    raise ReviewBusy() from error
+                raise
             count = self.drain()
             flagged = len(self._notices("flagged"))
-            if self.auto_review and count:
+            if self.cfg.get("deletion_auto_review") is True and count:
                 # Let the separate scheduled checker run before reporting a backlog.
                 count = sum(time.time() - p.lstat().st_mtime >= 900 for p in self._notices("review"))
             if flagged:
@@ -178,6 +188,13 @@ def register_relay(registry, cfg):
         while not stop.is_set():
             try:
                 message = await asyncio.to_thread(relay.status)
+            except ReviewBusy:
+                # Preserve the last status until we can inspect the queue again.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=15)
+                continue
+            except sqlite3.Error:
+                message = "Could not access the local eBay deletion queue. Check storage and permissions. Will retry."
             except Exception:
                 message = "Could not verify the eBay deletion inbox. Check connectivity and production app credentials. Will retry."
             if not stop.is_set():
