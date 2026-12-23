@@ -62,36 +62,47 @@ sold comparisons still use the browser. Your own sold prices come from `ebay_my_
 
 ### Find and watch deals
 
-Use `ebay_find_deals` for a fresh search. `ebay_watch` saves up to 20 searches per
-agent with a USD ceiling and any, new or used condition. **Save** does not run the first check.
-Ask to **check** a single watch ID or all active searches, **list**, see **history**,
-**pause**, **resume**, or **remove** a watch and its history. Saved searches share the
-agent's local price database with staged draft files. Use a separate database per seller.
+For browser-free monitoring, configure the production App ID and Cert ID and enable
+**Use Browse API**. Set **Native sourcing interval (minutes)** to 5–1440. Try 10 initially.
+Set **Delivery ZIP** to improve calculated shipping coverage. Open **eBay Deals → New watch**
+or ask Merchant to watch a product or seller. Check the interval and latest successful
+check in the dashboard. On a Mac, enable **Local macOS deal notifications** and allow
+notifications from the local script host. The operating system can suppress banners.
+You can always open **Alerts** or ask Merchant to show recent deal alerts in chat.
 
-The search covers one page of US Buy It Now offers. Unknown delivery costs, ranges,
-auctions and non-USD offers are excluded. Verify the exact kit, variation, delivery and tax
-before buying. History keeps the lowest comparable total per successful check, even if
-above budget. Alerts cover first matches and new lows per item across the preceding 30
-successful checks for that watch, comparing the same source. A failed search stops the
-batch and leaves earlier readings intact.
-
-- **Browser** uses the existing profile by default. Use only where authorized.
-- **Browse API** uses the optional production App ID and Cert ID in plugin settings.
-  Turn on **Use Browse API** to run deals and watches through [Browse](https://developer.ebay.com/develop/api/buy/browse_api).
-  Set Delivery ZIP for better shipping estimates. Confirm the application has production
-  Browse access. An API error stops the check without opening a browser.
-- **Recurring checks** are off until you set **Check saved searches** to a five-field
-  cron such as `0 9 * * *` and optionally **Watch timezone** to `America/Los_Angeles`
-  (default UTC). This schedules one agent turn for all active watches and uses the model
-  on every run. Results appear in Activity. Pausing or removing the last active search
-  cancels the job. Clear the cron to return to manual checks.
+- Up to 20 saved searches share the local price database with staged drafts. Use a separate
+  database per seller. Each active watch samples the newest 200 US marketplace Buy It Now
+  results while the agent runs. Check your API quota when running many watches. Allow
+  roughly 30 seconds of scheduling jitter plus network time. Listings can sell between checks.
+- Use a seller username, keywords or both. Select **Located in the US** for a physical US
+  item location. **All words in title** requires each search word as a whole title word.
+  Limits cover price plus stated delivery, before tax. Choose **Strictly below limit** to
+  exclude equality. Leave the limit blank for any price. Unknown shipping, non-USD offers,
+  auctions and variation groups are excluded.
+- The first check alerts on current matches. Later checks alert on newly observed matches
+  and new lows per listing. A new match can be an older listing that just qualified.
+  **Latest matches** shows the latest successful sample. The database retains 30 readings
+  per watch, per-item lows until removal, and the latest 500 alerts. Removing a watch
+  deletes its readings, lows and alerts. Pause it to keep history.
+- Enter a resale target or use a saved eBay US sold check for the same keywords and
+  condition, no more than 30 days old. Rewritten searches are excluded. At least five
+  usable sold prices are required. The median includes shipping where stated. Missing
+  evidence holds discount and minimum profit alerts. Supply outbound postage for profit
+  estimates. They assume resale at the target with seller-paid shipping and deduct
+  configured fees and delivered purchase cost. Check fees, variant, tax and other costs
+  before acting. No automatic bidding or purchases.
+- The background loop uses Browse directly and consumes no model turns. Set the interval
+  to zero to stop this loop. The separate legacy **Check saved searches** cron runs agent
+  turns only with native polling off. Clear that setting to stop scheduled turns as well.
+  Legacy browser checks support basic keyword, condition and price watches. Advanced
+  filters require native mode. One-off `ebay_find_deals` searches still sort by price.
 
 ## Seller account setup and cost
 
 The [eBay Developers Program](https://developer.ebay.com/signin?tab=register) has free
 standard API access subject to [usage limits](https://developer.ebay.com/develop/api/sell/api_call_limits).
 [Seller fees](https://www.ebay.com/sellercenter/selling/start-selling-on-ebay/seller-fees)
-apply when listing and selling. Recurring checks also use your configured model.
+apply when listing and selling. Only legacy scheduled agent checks use your configured model.
 
 1. Register and verify a developer account. In [Application Keys](https://developer.ebay.com/my/keys),
    name your app and create a **Production** keyset for the real seller account.
@@ -185,7 +196,7 @@ or passkey login needs none of this.
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
-| `ebay_watch` | Manage, check and review saved searches. |
+| `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
 | `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |
 | `ebay_price_check` | Median/quartile stats for an item. Sold by default; `sold=False` for asking prices. |
 | `ebay_net_proceeds` | Itemized fees, costs, net and margin for one sale. |

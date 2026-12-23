@@ -23,12 +23,31 @@ def register(registry) -> None:
     except Exception:
         log.exception("[ebay] registering seller services failed")
 
+    monitor = None
+    try:
+        from .sourcing import Monitor
+        from .tools import _default_history_db
+
+        monitor = Monitor(cfg, lambda: cfg.get("history_db") or _default_history_db())
+        monitor.register(registry)
+    except Exception:
+        log.exception("[ebay] registering sourcing monitor failed")
+
+    if monitor and hasattr(registry, "register_router"):
+        try:
+            from . import deals
+
+            deals.register(registry, monitor)
+        except Exception:
+            log.exception("[ebay] registering deals view failed")
+
     try:
         from .tools import build_tools
 
         for t in build_tools(
             cfg,
             seller=seller,
+            monitor=monitor,
             plugin_id=getattr(registry, "plugin_id", "ebay"),
             save_media=getattr(registry, "save_media", None),
             report_gap=getattr(registry, "report_setup_gap", None),

@@ -1,0 +1,33 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<title>eBay deal alerts</title>
+<style>
+body{margin:0;font:13px var(--pl-font-sans,system-ui);color:var(--pl-color-fg)}
+main{display:grid;gap:8px}button{display:flex;align-items:center;gap:12px;color:inherit;background:var(--pl-color-bg-raised,transparent);border:1px solid var(--pl-color-border,#bbb);border-radius:10px;padding:10px;text-align:left;cursor:pointer;font:inherit}
+img{width:72px;height:72px;object-fit:contain}span{min-width:0;overflow-wrap:anywhere}strong,small{display:block;margin:4px 0}small{color:var(--pl-color-fg-muted)}
+</style></head><body><main></main><div role="status"></div>
+<script>
+let nonce,cid=0;
+const main=document.querySelector("main"),money=x=>"$"+Number(x).toFixed(2);
+function post(type,fields){parent.postMessage({type:"protoComponent:"+type,nonce,...fields},"*");}
+function theme(t){for(const [k,v] of Object.entries(t||{}))if(k.startsWith("--pl-")||k==="color-scheme")document.documentElement.style.setProperty(k,v);}
+function render(offers){
+ for(const o of offers){
+  const b=document.createElement("button"),body=document.createElement("span"),amount=document.createElement("strong"),note=document.createElement("small");
+  if(o.photo){const img=document.createElement("img");img.alt="";img.referrerPolicy="no-referrer";img.src=o.photo;b.append(img);}
+  amount.textContent=money(o.total)+" delivered · "+o.reason;
+  note.textContent=money(o.price)+" + "+money(o.shipping)+" shipping before tax · View on eBay ↗";
+  body.append(o.title,amount,note);b.append(body);main.append(b);
+  b.onclick=()=>post("openLink",{cid:++cid,url:"https://www.ebay.com/itm/"+encodeURIComponent(o.item_id)});
+ }
+ new ResizeObserver(()=>post("height",{height:Math.ceil(document.body.getBoundingClientRect().height)+2})).observe(document.body);
+}
+addEventListener("message",e=>{
+ if(e.source!==parent||!e.data)return;
+ const m=e.data;
+ if(m.type==="protoComponent:init"&&!nonce&&m.nonce){nonce=m.nonce;theme(m.theme);render(m.props.offers);}
+ else if(m.type==="protoComponent:theme"&&nonce)theme(m.theme);
+ else if(m.type==="protoComponent:bridgeResult"&&nonce&&!m.ok)document.querySelector("[role=status]").textContent="Could not open eBay.";
+});
+const pair=new URLSearchParams(location.hash.slice(1)).get("pair");
+if(parent!==window&&pair)post("ready",{pair});
+</script></body></html>

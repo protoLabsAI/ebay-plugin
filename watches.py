@@ -24,6 +24,19 @@ CREATE TABLE IF NOT EXISTS deal_checks (
     lowest REAL,
     matches TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deal_seen (
+    watch_id INTEGER NOT NULL REFERENCES deal_watches(id) ON DELETE CASCADE,
+    item TEXT NOT NULL, low REAL NOT NULL, PRIMARY KEY(watch_id,item)
+);
+CREATE TABLE IF NOT EXISTS deal_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    watch_id INTEGER NOT NULL REFERENCES deal_watches(id) ON DELETE CASCADE,
+    seen_at TEXT NOT NULL, offer TEXT NOT NULL, unread INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS deal_state (
+    watch_id INTEGER PRIMARY KEY REFERENCES deal_watches(id) ON DELETE CASCADE,
+    attempted REAL NOT NULL, error TEXT, snapshot TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_deal_checks ON deal_checks(watch_id,id);
 """
 _JOB = "price-watches"
@@ -122,7 +135,7 @@ class Watches:
                 )
             ]
 
-    def record(self, watch_id, result):
+    def record(self, watch_id, result, *, native=False):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM deal_watches WHERE id=? AND NOT paused", (watch_id,)).fetchone():
@@ -142,11 +155,98 @@ class Watches:
                 "DELETE FROM deal_checks WHERE watch_id=? AND id NOT IN (SELECT id FROM deal_checks WHERE watch_id=? ORDER BY id DESC LIMIT 30)",
                 (watch_id, watch_id),
             )
-        alerts = []
-        for offer in result["matches"]:
-            previous = prior.get(offer["item_id"])
-            if previous is None or offer["total"] < previous:
-                alerts.append(
-                    {**offer, "reason": "new match" if previous is None else "price drop", "previous_low": previous}
+            alerts = []
+            for offer in result["matches"]:
+                item = offer["item_id"]
+                previous = prior.get(item)
+                if native:
+                    row = db.execute(
+                        "SELECT low FROM deal_seen WHERE watch_id=? AND item=?", (watch_id, item)
+                    ).fetchone()
+                    if row:
+                        previous = min(previous, row[0]) if previous is not None else row[0]
+                    db.execute(
+                        """INSERT INTO deal_seen VALUES(?,?,?) ON CONFLICT(watch_id,item)
+                        DO UPDATE SET low=min(low,excluded.low)""",
+                        (watch_id, item, min(offer["total"], previous) if previous is not None else offer["total"]),
+                    )
+                if previous is None or offer["total"] < previous:
+                    alert = {
+                        **offer,
+                        "reason": "new match" if previous is None else "price drop",
+                        "previous_low": previous,
+                    }
+                    alerts.append(alert)
+                    if native:
+                        db.execute(
+                            "INSERT INTO deal_alerts(watch_id,seen_at,offer) VALUES(?,?,?)",
+                            (watch_id, result["checked_at"], json.dumps(alert)),
+                        )
+            if native:
+                db.execute(
+                    """UPDATE deal_state SET error=NULL,snapshot=? WHERE watch_id=?""", (json.dumps(result), watch_id)
                 )
-        return alerts
+                db.execute(
+                    "DELETE FROM deal_alerts WHERE id IN (SELECT id FROM deal_alerts ORDER BY id DESC LIMIT -1 OFFSET 500)"
+                )
+            return alerts
+
+    def claim(self, wid, interval, now):
+        """Persist due times across reloads. Skip disabled watches and concurrent polls."""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT id FROM deal_watches WHERE id=? AND NOT paused", (wid,)).fetchone():
+                return False
+            return bool(
+                db.execute(
+                    """INSERT INTO deal_state(watch_id,attempted) VALUES(?,?)
+                ON CONFLICT(watch_id) DO UPDATE SET attempted=excluded.attempted
+                WHERE attempted<=excluded.attempted-? OR attempted>excluded.attempted""",
+                    (wid, now, interval),
+                ).rowcount
+            )
+
+    def failed(self, wid, reason):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE deal_state SET error=? WHERE watch_id=?", (reason, wid))
+
+    def state(self):
+        with closing(self.connect()) as db:
+            return {
+                r["watch_id"]: {
+                    "attempted": r["attempted"],
+                    "error": r["error"],
+                    "snapshot": json.loads(r["snapshot"]) if r["snapshot"] else None,
+                }
+                for r in db.execute("SELECT * FROM deal_state")
+            }
+
+    def inbox(self, watch_id=0, limit=50, before=0):
+        with closing(self.connect()) as db:
+            items = [
+                dict(
+                    json.loads(r["offer"]),
+                    alert_id=r["id"],
+                    watch_id=r["watch_id"],
+                    seen_at=r["seen_at"],
+                    unread=bool(r["unread"]),
+                )
+                for r in db.execute(
+                    """SELECT * FROM deal_alerts WHERE (?=0 OR watch_id=?) AND (?=0 OR id<?)
+                ORDER BY id DESC LIMIT ?""",
+                    (watch_id, watch_id, before, before, limit),
+                )
+            ]
+            unread = db.execute(
+                "SELECT count(*) FROM deal_alerts WHERE unread AND (?=0 OR watch_id=?)", (watch_id, watch_id)
+            ).fetchone()[0]
+            return dict(alerts=items, unread=unread)
+
+    def mark_read(self, through, watch_id=0):
+        if through <= 0:
+            raise ValueError("Provide the last alert ID you reviewed.")
+        with closing(self.connect()) as db, db:
+            return db.execute(
+                "UPDATE deal_alerts SET unread=0 WHERE id<=? AND unread AND (?=0 OR watch_id=?)",
+                (through, watch_id, watch_id),
+            ).rowcount

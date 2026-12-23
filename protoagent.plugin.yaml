@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.7.0
+version: 0.8.0
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
@@ -19,6 +19,8 @@ config:
   seller_sync: false
   use_browse: false
   delivery_zip: ""
+  sourcing_minutes: 0
+  deal_notifications: false
   watch_cron: ""
   watch_timezone: ""
   # The agent-browser CLI on PATH (override for a pinned path).
@@ -80,8 +82,15 @@ settings:
   - { key: seller_sync, label: "Sync my seller account", type: bool, description: "Read active listings, recent orders and available Finances data every 30 minutes. Keep a local snapshot without buyer details. No eBay listing or Inventory edits." }
   - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
   - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
+  - { key: sourcing_minutes, label: "Native sourcing interval (minutes)", type: number, description: "5–1440 minutes. Set 0 to stop polling. Requires Use Browse API. Replaces the legacy scheduled agent turn while enabled." }
+  - { key: deal_notifications, label: "Local macOS deal notifications", type: bool, description: "Notify this Mac about new matches and price drops. All alerts stay in eBay Deals." }
   - { key: watch_cron, label: "Check saved searches", type: string, description: "Leave blank for manual checks. Set a five-field cron such as 0 9 * * * for daily checks at 9 am. Without API credentials this opens your browser." }
   - { key: watch_timezone, label: "Watch timezone", type: string, description: "IANA timezone such as America/Los_Angeles. Blank uses UTC." }
+
+views:
+  - { id: deals, label: "eBay Deals", icon: Tags, path: /plugins/ebay/deals }
+public_paths:
+  - /plugins/ebay/deals.html
 
 capabilities:
   # Declarative only (ADR 0071) — stated so the install review is honest about blast radius.
@@ -89,4 +98,4 @@ capabilities:
   # browser it drives can reach any site the profile can.
   network: ["*.ebay.com", "*.amazon.com", "*.workers.dev"]
   filesystem: scoped   # browser profile, draft files, local price and watch history, deletion reviews
-  subprocess: true     # shells out to the agent-browser CLI
+  subprocess: true     # agent-browser CLI and optional local macOS notifications

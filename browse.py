@@ -102,18 +102,36 @@ class Browse:
             return self._token
 
     def search(self, query, condition, limit):
+        rows, total = self._search({"query": query, "condition": condition}, "price", min(200, limit))
+        listings = [item for row in rows if (item := _listing(row))]
+        return listings, len(rows) - len(listings), {"total": total}
+
+    def newest(self, watch):
+        """Read the newest US-site fixed-price results, preserving seller, photo and location."""
+        return self._search(watch, "newlyListed", 200)
+
+    def _search(self, watch, sort, limit):
         if gap := self.setup_gap():
             raise BrowseError(gap)
-        filters = ["buyingOptions:{FIXED_PRICE}"]
-        if condition != "any":
-            filters.append("conditions:{" + condition.upper() + "}")
         headers = {"X-EBAY-C-MARKETPLACE-ID": "EBAY_US"}
+        filters = ["buyingOptions:{FIXED_PRICE}"]
+        if watch.get("seller"):
+            filters.append("sellers:{" + watch["seller"] + "}")
+        if watch.get("us_only"):
+            filters.append("itemLocationCountry:US")
+        if watch["condition"] != "any":
+            filters.append("conditions:{" + watch["condition"].upper() + "}")
         if self._zip:
             headers["X-EBAY-C-ENDUSERCTX"] = "contextualLocation=" + quote("country=US,zip=" + self._zip, safe="")
             filters.extend(["deliveryCountry:US", "deliveryPostalCode:" + self._zip])
-        params = {"q": query, "filter": ",".join(filters), "sort": "price", "limit": min(200, limit)}
+        params = {"limit": limit, "sort": sort, "filter": ",".join(filters)}
+        if watch["query"]:
+            params["q"] = watch["query"]
+        else:
+            # Browse requires a category or keyword even when a seller is specified.
+            params["category_ids"] = "0"
         try:
-            with httpx.Client(base_url=_API, timeout=12, follow_redirects=False) as client:
+            with httpx.Client(base_url=_API, timeout=12, follow_redirects=False, trust_env=False) as client:
                 token = self.access_token(client)
                 headers["Authorization"] = "Bearer " + token
                 response = client.get("/buy/browse/v1/item_summary/search", params=params, headers=headers)
@@ -129,5 +147,7 @@ class Browse:
             raise BrowseError("eBay returned an unreadable search response.")
         if data.get("warnings") or data.get("autoCorrections"):
             raise BrowseError("eBay returned a warning or changed the search. Verify the query and filters.")
-        listings = [item for row in rows if (item := _listing(row))]
-        return listings, len(rows) - len(listings), {"total": data.get("total")}
+        total = data.get("total", len(rows))
+        if not isinstance(total, int) or total < len(rows) or (total and not rows):
+            raise BrowseError("Incomplete response from eBay Browse.")
+        return rows, total
