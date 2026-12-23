@@ -210,6 +210,13 @@ class Watches:
         with closing(self.connect()) as db, db:
             db.execute("UPDATE deal_state SET error=? WHERE watch_id=?", (reason, wid))
 
+    def active_error(self):
+        """The first unresolved error across active watches, independent of poll cadence."""
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT s.error FROM deal_state s JOIN deal_watches w ON w.id=s.watch_id
+                            WHERE NOT w.paused AND s.error IS NOT NULL ORDER BY w.id LIMIT 1""").fetchone()
+            return row[0] if row else None
+
     def state(self):
         with closing(self.connect()) as db:
             return {

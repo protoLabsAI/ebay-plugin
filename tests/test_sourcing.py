@@ -330,3 +330,21 @@ def test_watch_excludes_partial_sets_as_title_phrases(live):
     result = mon.check()
     assert result["new_alerts"] == 2
     assert {o["item_id"] for o in result["checks"][0]["alerts"]} == {"4", "5"}
+
+
+def test_staggered_watch_checks_do_not_hide_an_unresolved_error(live):
+    mon, state = live
+    first = mon.manage("save", **SPEC)["watch_id"]
+    state["code"] = 500
+    failure = mon._poll_once()
+    assert failure
+    state["code"] = 200
+    mon.manage("save", query="second")
+    assert mon._poll_once() == failure
+    assert state["calls"][-1]["q"] == "second"
+    mon.manage("pause", first)
+    assert mon._poll_once() is None
+    mon.manage("resume", first)
+    assert mon._poll_once() == failure
+    assert mon.check(first)["ok"]
+    assert mon._poll_once() is None

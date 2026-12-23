@@ -387,6 +387,13 @@ class Monitor:
             schedule=self.schedule(any(not w["paused"] for w in saved)),
         )
 
+    def _poll_once(self):
+        result = self.check(due=True)
+        # A successful check cannot clear a different watch's unresolved failure.
+        # Include an immediate storage failure even if the database could not record it.
+        errors = [r["error"] for r in result.get("checks", []) if not r["ok"]]
+        return errors[0] if errors else self.store().active_error()
+
     def register(self, registry):
         self.registry = registry
         if hasattr(registry, "register_work_provider"):
@@ -424,10 +431,9 @@ class Monitor:
             try:
                 while not stop.is_set():
                     try:
-                        data = await asyncio.to_thread(self.check, due=True)
-                        if data.get("checks"):
-                            issues = [r["error"] for r in data["checks"] if not r["ok"]]
-                            registry.report_setup_gap("sourcing", issues[0] if issues else None)
+                        issue = await asyncio.to_thread(self._poll_once)
+                        if not self.stopped.is_set():
+                            registry.report_setup_gap("sourcing", issue)
                     except Exception:
                         registry.report_setup_gap(
                             "sourcing", "Could not check eBay Deals. Check storage and API access."
