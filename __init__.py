@@ -1,4 +1,4 @@
-"""ebay — price research on eBay through a signed-in browser session.
+"""ebay — Seller Hub drafts, deal monitoring and marketplace price research.
 
 ``register()`` is the only place plugin code runs. Host-only imports stay lazy so the test
 suite imports every module with no protoAgent host present.
@@ -17,7 +17,12 @@ def register(registry) -> None:
     try:
         from .tools import build_tools
 
-        for t in build_tools(cfg):
+        for t in build_tools(
+            cfg,
+            plugin_id=getattr(registry, "plugin_id", "ebay"),
+            save_media=getattr(registry, "save_media", None),
+            report_gap=getattr(registry, "report_setup_gap", None),
+        ):
             registry.register_tool(t)
     except Exception:  # noqa: BLE001 — one bad contribution must not sink the rest
         log.exception("[ebay] registering tools failed")
@@ -27,4 +32,15 @@ def register(registry) -> None:
     except Exception:  # noqa: BLE001
         log.exception("[ebay] registering skills failed")
 
+    if hasattr(registry, "register_surface") and hasattr(registry, "report_setup_gap"):
+        try:
+            from .deletion import register_relay
+
+            register_relay(registry, cfg)
+        except Exception as exc:
+            # Log only the type. The connection file contains private relay credentials.
+            log.warning("[ebay] deletion receiver setup failed (%s)", type(exc).__name__)
+            registry.report_setup_gap(
+                "deletion", "Could not start the eBay account deletion receiver. Check the local relay configuration."
+            )
     log.info("[ebay] registered")

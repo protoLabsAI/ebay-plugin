@@ -1,0 +1,240 @@
+"""Exercise the registered tools against eBay-shaped responses. No browser, host or live seller."""
+
+import csv
+import io
+import json
+import sys
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from ebay_plugin import tools
+
+_DRAFT = dict(
+    title="Team, boxed",
+    sku="KIT-1",
+    price=22.50,
+    price_basis="operator target 2026-12-17",
+    condition="Used",
+    contents="Two models & bases",
+    category_id="12345",
+    condition_id="3000",
+)
+_OFFER = dict(
+    title="Team", url="https://www.ebay.com/itm/12?tracking=foo", price="$20", shipping="+$5 delivery", buy_now=True
+)
+_SEARCH = dict(query="Team", condition="used", max_total=25)
+
+
+def _build(cfg=None, **kwargs):
+    bound = {t.name: t for t in tools.build_tools(cfg or {}, **kwargs)}
+
+    def call(name, **args):
+        return json.loads(bound["ebay_" + name].invoke(args))
+
+    return call
+
+
+@pytest.fixture
+def api(monkeypatch):
+    original = httpx.Client
+
+    def use(handler):
+        monkeypatch.setattr(httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(handler), **kw))
+
+    return use
+
+
+def test_export_is_one_unpublished_row_without_private_economics():
+    files = []
+
+    def save_media(content, mime):
+        files.append(content)
+        return SimpleNamespace(url="/media/draft.csv")
+
+    call = _build(save_media=save_media)
+    preview = call("prepare_listing", **_DRAFT, shipping_cost=4, shipping_charged=0, item_cost=8)
+    assert not preview["published"] and preview["estimate_per_unit_before_tax"]["net"] == 7.04
+    draft_id = preview["draft_id"]
+    assert call("seller_draft", draft_id=draft_id)["state"] == "prepared"
+    assert call("seller_draft", draft_id=draft_id, action="submit")["error_kind"] == "seller"
+    assert call("seller_draft", draft_id=draft_id, action="export")["csv"].endswith(".csv")
+    info, header, row = csv.reader(io.StringIO(files[0].decode()))
+    assert info[0].startswith("#INFO") and header[0].startswith("Action(SiteID=US")
+    assert row == [
+        "Draft",
+        "KIT-1",
+        "12345",
+        "Team, boxed",
+        "3000",
+        "",
+        "Condition: Used<br><br>Two models &amp; bases",
+        "FixedPrice",
+        "1",
+        "22.50",
+    ]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(title="x" * 81),
+        dict(price=0),
+        dict(contents="<b>used</b>"),
+        dict(category_id="bogus"),
+        dict(price_basis=" "),
+        dict(sku="=cmd"),
+        dict(photo_urls=["file:///tmp/private"]),
+    ],
+)
+def test_bad_listing_is_never_staged(change):
+    assert _build()("prepare_listing", **(_DRAFT | change))["error_kind"] == "bad_input"
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_submission_retry_only_checks_the_original_seller_hub_task(api, timeout):
+    calls = []
+
+    def respond(request):
+        path = request.url.path
+        calls.append((request.method, path))
+        if path.endswith("/token"):
+            assert b"grant_type=refresh_token" in request.content
+            return httpx.Response(200, json={"access_token": "seller"})
+        assert request.headers["Authorization"] == "Bearer seller"
+        if path.endswith("/task"):
+            assert json.loads(request.content) == {"feedType": "FX_LISTING", "schemaVersion": "1.0"}
+            return httpx.Response(202, headers={"location": "/sell/feed/v1/task/task-1"})
+        if path.endswith("/upload_file"):
+            assert b"\r\nDraft,KIT-1," in request.content
+            if timeout:
+                raise httpx.ReadTimeout("uncertain upload")
+            return httpx.Response(200)
+        return httpx.Response(
+            200,
+            json={
+                "feedType": "FX_LISTING",
+                "taskId": "task-1",
+                "status": "COMPLETED",
+                "uploadSummary": {"successCount": 1, "failureCount": 0},
+            },
+        )
+
+    api(respond)
+    cfg = {"seller_token": "private", "seller_refresh": True, "client_id": "app", "client_secret": "secret"}
+    call = _build(cfg)
+    draft = call("prepare_listing", **_DRAFT)
+    assert "estimate_per_unit_before_tax" not in draft
+    action = dict(draft_id=draft["draft_id"], action="submit")
+    sent = call("seller_draft", **action)
+    assert sent["ok"] is not timeout and not sent.get("draft_created") and sent["task_id"] == "task-1"
+    again = _build(cfg)
+    assert again("prepare_listing", **_DRAFT)["draft_id"] == action["draft_id"]
+    assert again("seller_draft", **action)["draft_created"]
+    assert [c for c in calls if not c[1].endswith("/token")] == [
+        ("POST", "/sell/feed/v1/task"),
+        ("POST", "/sell/feed/v1/task/task-1/upload_file"),
+        ("GET", "/sell/feed/v1/task/task-1"),
+    ]
+
+
+def test_browse_excludes_auctions_unknown_delivery_and_mixed_currency(api):
+    def respond(request):
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "app-token", "expires_in": 7200})
+        assert request.headers["X-EBAY-C-ENDUSERCTX"] == "contextualLocation=country%3DUS%2Czip%3D02111"
+        assert "conditions:{USED}" in request.url.params["filter"]
+        offer = {
+            "buyingOptions": ["FIXED_PRICE"],
+            "price": {"currency": "USD", "value": "18.90"},
+            "shippingOptions": [{"shippingCost": {"currency": "USD", "value": "1.99"}}],
+            "title": "Team",
+        }
+        variants = [
+            {},
+            {"buyingOptions": ["AUCTION"]},
+            {"shippingOptions": []},
+            {"price": {"currency": "GBP", "value": "5"}},
+            {"itemGroupType": "SELLER_DEFINED_VARIATIONS"},
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "itemSummaries": [
+                    offer | v | {"itemWebUrl": f"https://www.ebay.com/itm/{i}"} for i, v in enumerate(variants)
+                ]
+            },
+        )
+
+    api(respond)
+    result = _build(dict(use_browse=True, client_id="app", client_secret="secret", delivery_zip="02111"))(
+        "find_deals", **_SEARCH
+    )
+    assert result["match_count"] == 1 and result["matches"][0]["total"] == 20.89
+
+
+def test_api_denial_does_not_leak_credentials_or_fall_back(api):
+    api(lambda request: httpx.Response(403, text="sensitive"))
+    result = _build(dict(use_browse=True, client_id="app", client_secret="sensitive"))("find_deals", **_SEARCH)
+    assert result["error_kind"] == "browse" and "sensitive" not in str(result)
+
+
+def test_browser_deals_include_shipping_filter_bad_rows_and_reject_rewrites(monkeypatch):
+    variants = [
+        {},
+        dict(price="$19.99", shipping="Free delivery"),
+        dict(price="$20.01"),
+        dict(shipping=""),
+        dict(auction=True),
+        dict(price="$1 to $12"),
+        dict(shipping="+C $2 shipping"),
+        dict(buy_now=False),
+    ]
+    rows = [_OFFER | v | {"url": f"https://www.ebay.com/itm/{i + 11}"} for i, v in enumerate(variants)]
+    page = {"found_container": True, "rows": [*rows, _OFFER]}
+
+    def read(browser, url, *args):
+        assert "LH_BIN=1" in url and "LH_ItemCondition=4" in url
+        return page
+
+    monkeypatch.setattr(tools, "_read_page", read)
+    call = _build()
+    result = call("find_deals", **_SEARCH)
+    assert [o["total"] for o in result["matches"]] == [19.99, 25]
+    page["query_rewritten"] = True
+    assert call("find_deals", **_SEARCH)["error_kind"] == "page"
+
+
+def test_watch_survives_reload_alerts_once_and_skips_after_wall(monkeypatch):
+    page = {"found_container": True, "rows": [dict(_OFFER)]}
+    monkeypatch.setattr(tools, "_read_page", lambda *a: page)
+    jobs = {}
+
+    def schedule(prompt, cron, **kwargs):
+        jobs[kwargs["job_id"]] = prompt
+        return {"ok": True}
+
+    sdk = SimpleNamespace(schedule_recurring=schedule, cancel_scheduled=lambda job_id, **kw: jobs.pop(job_id, None))
+    monkeypatch.setitem(sys.modules, "graph", SimpleNamespace(sdk=sdk))
+    cfg = {"watch_cron": "0 9 * * *"}
+    call = _build(cfg)
+    saved = call("watch", action="save", **_SEARCH)
+    wid = saved["watch_id"]
+    assert saved["schedule"]["armed"] and len(jobs) == 1
+    assert call("watch", action="save", **(_SEARCH | {"query": " TEAM "}))["watch_id"] == wid
+    assert call("watch", action="check")["checks"][0]["alerts"][0]["reason"] == "new match"
+    call = _build(cfg)
+    assert not call("watch", action="check")["checks"][0]["alerts"]
+    page["rows"][0]["price"] = "$18"
+    alert = call("watch", action="check")["checks"][0]["alerts"][0]
+    assert alert["total"] == 23 and alert["previous_low"] == 25
+    assert not call("watch", action="pause", watch_id=wid)["schedule"]["armed"] and not jobs
+    assert call("watch", action="check")["paused"] == [wid]
+    call("watch", action="resume", watch_id=wid)
+    other = call("watch", action="save", query="next", max_total=30)
+    page["challenge"] = True
+    failed = call("watch", action="check")
+    assert not failed["ok"] and failed["skipped"] == [other["watch_id"]]
+    assert len(call("watch", action="history", watch_id=wid)["readings"]) == 3
+    call("watch", action="remove", watch_id=wid)
+    assert not call("watch", action="history", watch_id=wid)["ok"]

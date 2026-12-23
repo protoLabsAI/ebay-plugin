@@ -1,4 +1,4 @@
-"""The eBay tools, built on a browser session rather than the API.
+"""eBay tools for browser research, Browse searches and Seller Hub draft feeds.
 
 Why a browser at all: the eBay data a seller actually prices against — **what items sold
 for** — lives behind the Marketplace Insights API, which eBay lists as Limited Release and
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import threading
 import time
 from urllib.parse import parse_qs, unquote_plus, urlparse
@@ -85,6 +86,9 @@ _NEXT_STEP = {
     "unavailable": "The browser isn't set up on this machine. Tell the operator; retrying won't help.",
     "browser": "Retry once; if the same error comes back, report it verbatim — it is not a market finding.",
     "page": "This is not an empty result. Report it as a read failure, never as 'nothing found'.",
+    "browse": "Report the API error. Do not substitute browser data or claim zero matches.",
+    "seller": "Check seller setup or export a CSV for Seller Hub.",
+    "storage": "Check the marketplace database path and permissions. The watch was not updated.",
     "bad_input": "Fix the arguments and call again.",
 }
 
@@ -288,7 +292,7 @@ def _fetch_amazon(browser: Browser, url: str):
     return amazon.normalize(data.get("rows") or [])
 
 
-def _fetch(browser: Browser, url: str, *, sold: bool):
+def _fetch(browser: Browser, url: str, *, sold: bool, deals: bool = False):
     """Navigate and extract, mapping every not-actually-data outcome to a clear error."""
     # `open` returns once the requested URL loads, but eBay bounces a search through a CHAIN
     # — search → /splashui/captcha → signin → back to results — and a read taken mid-chain
@@ -326,7 +330,7 @@ def _fetch(browser: Browser, url: str, *, sold: bool):
             "NOT an empty search, and reporting zero results would read as 'nothing "
             f"matches'.{where} Run ebay_page_probe on the URL for the details."
         )
-    listings, dropped = normalize(data.get("rows") or [], sold=sold)
+    listings, dropped = normalize(data.get("rows") or [], sold=sold, deals=deals)
     return listings, dropped, _page_meta(data)
 
 
@@ -343,7 +347,7 @@ _SEARCH_TERM = {"/sch/": "_nkw", "/s": "k"}
 #: different filters are different searches: sold comps read off an active-listings page are
 #: asking prices reported as sale prices.
 _SEARCH_FILTERS = {
-    "/sch/": ("LH_Sold", "LH_Complete", "LH_ItemCondition", "_udlo", "_udhi", "_sop"),
+    "/sch/": ("LH_Sold", "LH_Complete", "LH_BIN", "LH_ItemCondition", "_udlo", "_udhi", "_sop"),
     "/s": ("s", "low-price", "high-price"),
 }
 #: Of those, the ones that only order the results.
@@ -502,7 +506,7 @@ def _as_bool(value, default: bool) -> bool:
     return bool(value)
 
 
-def build_tools(cfg: dict):
+def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None):
     from langchain_core.tools import tool
 
     # ONE Browser for the whole tool set, not one per call. A fresh instance per invocation
@@ -1112,7 +1116,229 @@ def build_tools(cfg: dict):
             out["partial"] = f"only {len(ok_sources)} of 3 sources returned data"
         return json.dumps(out)
 
+    from . import drafts, merchant, watches
+    from .browse import Browse, BrowseError
+
+    browse = Browse(cfg)
+    if report_gap:
+        report_gap("browse", browse.setup_gap())
+        missing_app = cfg.get("seller_refresh") and not (cfg.get("client_id") and cfg.get("client_secret"))
+        report_gap(
+            "seller",
+            "Enter the matching App ID and Cert ID for the eBay seller refresh token." if missing_app else None,
+        )
+
+    @tool
+    def ebay_prepare_listing(
+        title: str,
+        condition: str,
+        contents: str,
+        price: float,
+        price_basis: str,
+        sku: str = "",
+        category: str = "",
+        category_id: str = "",
+        condition_id: str = "",
+        photo_urls: list[str] | None = None,
+        specifics: dict[str, str] | None = None,
+        quantity: int = 1,
+        shipping_charged: float | None = None,
+        shipping_cost: float | None = None,
+        item_cost: float | None = None,
+    ) -> str:
+        """Prepare a US fixed-price listing locally. No remote writes.
+
+        Use only confirmed item details. For stock read inventory_get and inventory_draft_item first.
+        Supply the item ID as sku, buyer title (80 chars max), condition and plain-text contents including
+        defects. Price is per unit USD before shipping. Include source and date in price_basis. Pass
+        confirmed item specifics as name/value pairs. Include per-unit costs for a net estimate.
+        Supply a verified numeric eBay category_id to stage a Seller Hub draft. Optional condition_id
+        and public photo_urls must be verified. No private photo links. Save copy via inventory_draft_write.
+        """
+        try:
+            result = merchant.listing(
+                cfg,
+                sku=sku,
+                title=title,
+                condition=condition,
+                contents=contents,
+                price=price,
+                price_basis=price_basis,
+                quantity=quantity,
+                category=category,
+                specifics=specifics,
+                shipping_charged=shipping_charged,
+                shipping_cost=shipping_cost,
+                item_cost=item_cost,
+            )
+            if category_id:
+                result["draft_id"] = drafts.Drafts(_db_path()).stage(
+                    result["draft"], category_id, condition_id, photo_urls or []
+                )
+                result["feed"] = {
+                    "category_id": category_id,
+                    "condition_id": condition_id,
+                    "photos": photo_urls or [],
+                    "seller_configured": bool(cfg.get("seller_token")),
+                }
+                result["review"].append(
+                    "Set item specifics, shipping and returns in Seller Hub. These stay outside the draft feed."
+                )
+            else:
+                result["review"].append("Confirm the numeric US category_id to stage for Seller Hub.")
+            return json.dumps(result)
+        except (OSError, sqlite3.Error):
+            return json.dumps(_failure(EbayError("Could not stage the draft locally.", "storage")))
+        except ValueError as exc:
+            return json.dumps(_failure(exc))
+
+    def _db_path():
+        return cfg.get("history_db") or _default_history_db()
+
+    @tool
+    def ebay_seller_draft(draft_id: int, action: str = "status") -> str:
+        """Manage one prepared draft. Only submit when the operator requested an unpublished draft
+        in their eBay account. submit sends a Draft-only CSV to US Seller Hub once. status verifies
+        processing. Only draft_created=true confirms creation. export returns a manual upload CSV.
+        Never publishes, revises a live item, or marks inventory listed.
+        """
+        try:
+            return json.dumps(drafts.Drafts(_db_path()).run(cfg, draft_id, action, save_media))
+        except (ValueError, drafts.SellerError) as exc:
+            return json.dumps(_failure(exc))
+        except (OSError, sqlite3.Error):
+            return json.dumps(_failure(EbayError("Unable to access the local draft store.", "storage")))
+
+    def _deals(search):
+        query, condition = search["query"], search["condition"]
+        if str(domain).lower() not in {"www.ebay.com", "ebay.com"}:
+            raise ValueError("Deal searches currently support ebay.com in USD only.")
+        if browse.enabled:
+            rows, dropped, meta = browse.search(query, condition, max_results)
+            source = "Browse API"
+        else:
+            url = search_url(query, domain=domain, sort="price_low", condition=condition, buy_now=True)
+            rows, dropped, meta = _fetch(_browser(), url, sold=False, deals=True)
+            if meta["query_rewritten"] or (meta["headline_count"] == 0 and rows):
+                raise EbayError("eBay changed this search or returned unrelated results. Refine the query.")
+            meta["url"] = url
+            source = "browser"
+        return merchant.rank(search, source, rows[:max_results], dropped, meta)
+
+    failures = (BrowserError, EbayError, BrowseError, ValueError)
+
+    @tool
+    def ebay_find_deals(query: str, max_total: float, condition: str = "any", limit: int = 8) -> str:
+        """Find current US Buy It Now offers within a USD ceiling including stated shipping, before tax.
+        Searches one fresh page. condition is any, new or used. Ranked by delivered ask. Verify the
+        match, variant and seller before recommending. Compare with sold comps separately. Never buys.
+        """
+        try:
+            result = _deals(merchant.criteria(query, max_total, condition))
+            result["match_count"] = len(result["matches"])
+            result["matches"] = result["matches"][: max(1, min(limit, 20))]
+            return json.dumps(result)
+        except failures as exc:
+            return json.dumps(_failure(exc))
+
+    def _store():
+        return watches.Watches(_db_path())
+
+    def _arm(saved):
+        active = any(not w["paused"] for w in saved)
+        try:
+            state = watches.schedule(cfg, plugin_id, active)
+        except Exception:
+            state = {"armed": False, "message": "Scheduler unavailable. Check watches manually."}
+        if report_gap:
+            problem = active and str(cfg.get("watch_cron") or "").strip() and not state["armed"]
+            report_gap("schedule", state["message"] if problem else None)
+        return state
+
+    # Reconcile on reload, including cancellation when the operator clears the cadence.
+    if report_gap or cfg.get("watch_cron"):
+        try:
+            _arm(_store().list() if cfg.get("watch_cron") else [])
+        except (OSError, sqlite3.Error):
+            if report_gap:
+                report_gap("schedule", "Could not open the eBay watch database.")
+
+    def _check(store, saved):
+        active = [w for w in saved if not w["paused"]]
+        results = []
+        for w in active:
+            wid = w["watch_id"]
+            try:
+                result = _deals({k: w[k] for k in ("query", "condition", "max_total")})
+                alerts = store.record(wid, result)
+                matches = result.pop("matches")
+                results.append(
+                    {
+                        "watch_id": wid,
+                        **result,
+                        "match_count": len(matches),
+                        "alerts": alerts,
+                        "previous": w["last_check"],
+                    }
+                )
+            except failures as exc:
+                # Don't retry a wall, outage or rate limit across the rest of a batch.
+                results.append({"watch_id": wid, **_failure(exc)})
+                break
+        return {
+            "ok": all(r["ok"] for r in results),
+            "checks": results,
+            "skipped": [w["watch_id"] for w in active[len(results) :]],
+            "paused": [w["watch_id"] for w in saved if w["paused"]],
+        }
+
+    @tool
+    def ebay_watch(
+        action: str = "list", watch_id: int = 0, query: str = "", max_total: float = 0, condition: str = "any"
+    ) -> str:
+        """Manage saved US deal searches. save needs query, max_total (USD including shipping before tax),
+        condition (any/new/used). Check schedule.armed before claiming recurring monitoring.
+        list shows IDs and last readings. check reads fresh offers for one ID or all active watches,
+        returning new matches and lower prices since prior checks. history shows the last 30 lows.
+        pause, resume, remove and history require a watch_id. Remove deletes that watch's history.
+        """
+        try:
+            store = _store()
+            if action == "check":
+                return json.dumps(_check(store, store.list(watch_id)))
+            if action == "list":
+                return json.dumps(
+                    {"ok": True, "watches": store.list(watch_id), "watch_cron": cfg.get("watch_cron") or ""}
+                )
+            if action == "save":
+                watch_id = store.save(merchant.criteria(query, max_total, condition))
+            elif action not in {"pause", "resume", "remove", "history"} or watch_id <= 0:
+                raise ValueError("Use list, save, check or supply a watch_id for pause, resume, remove or history.")
+            elif action == "history":
+                return json.dumps(
+                    {
+                        "ok": True,
+                        "watch_id": watch_id,
+                        "basis": "Lowest comparable USD ask including shipping before tax, latest first",
+                        "readings": store.readings(watch_id),
+                    }
+                )
+            else:
+                store.change(watch_id, action)
+            saved = store.list()
+            return json.dumps(
+                {"ok": True, "watch_id": watch_id, "watches": saved, "schedule": _arm(saved)}, default=str
+            )
+        except ValueError as exc:
+            return json.dumps(_failure(exc))
+        except (OSError, sqlite3.Error):
+            return json.dumps(_failure(EbayError("Unable to read or write saved eBay watches.", "storage")))
+
     return [
+        ebay_prepare_listing,
+        ebay_seller_draft,
+        ebay_find_deals,
+        ebay_watch,
         ebay_price_check,
         ebay_price_and_profit,
         ebay_net_proceeds,
