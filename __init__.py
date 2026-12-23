@@ -37,7 +37,9 @@ def register(registry) -> None:
             from .deletion import register_relay
 
             register_relay(registry, cfg)
-        except Exception:
+        except Exception as exc:
+            # Log only the type. The connection file contains private relay credentials.
+            log.warning("[ebay] deletion receiver setup failed (%s)", type(exc).__name__)
             registry.report_setup_gap(
                 "deletion", "Could not start the eBay account deletion receiver. Check the local relay configuration."
             )

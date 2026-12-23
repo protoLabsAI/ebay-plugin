@@ -51,7 +51,7 @@ class Relay:
         hit = self.keys.get(kid)
         if hit and hit[0] > now:
             return hit[1:]
-        token = self.app._access_token(client)
+        token = self.app.access_token(client)
         response = client.get(_KEYS + kid, headers={"Authorization": "Bearer " + token})
         if response.status_code == 404:
             return None

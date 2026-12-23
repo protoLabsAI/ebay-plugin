@@ -84,7 +84,7 @@ class Browse:
             return "Use a five-digit US delivery ZIP for eBay Browse."
         return None
 
-    def _access_token(self, client):
+    def access_token(self, client):
         with self._lock:
             if time.monotonic() >= self._expires:
                 data = _payload(
@@ -114,7 +114,7 @@ class Browse:
         params = {"q": query, "filter": ",".join(filters), "sort": "price", "limit": min(200, limit)}
         try:
             with httpx.Client(base_url=_API, timeout=12, follow_redirects=False) as client:
-                token = self._access_token(client)
+                token = self.access_token(client)
                 headers["Authorization"] = "Bearer " + token
                 response = client.get("/buy/browse/v1/item_summary/search", params=params, headers=headers)
                 if response.status_code == 401:
