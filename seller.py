@@ -178,7 +178,7 @@ class Seller:
     def __init__(self, cfg, root=None):
         self.cfg = cfg
         self.root = root
-        self.lock = threading.Lock()
+        self.refresh_lock = threading.Lock()
         self.zone = cfg.get("watch_timezone") or "UTC"
 
     def _path(self):
@@ -208,7 +208,9 @@ class Seller:
     def snapshot(self, refresh=False, *, local_only=False):
         """Return a buyer-free snapshot. A failed refresh never replaces prior data."""
         path = self._path()
-        with self.lock:
+        # os.replace gives readers either complete file. Opening Inventory never
+        # waits for a poll or a manual sync to finish its network requests.
+        with contextlib.nullcontext() if local_only else self.refresh_lock:
             now = datetime.now(UTC)
             data = None
             age = timedelta.max

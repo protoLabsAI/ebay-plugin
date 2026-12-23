@@ -267,3 +267,29 @@ def test_service_registered_even_when_tool_builder_fails(registry, monkeypatch):
     ebay_plugin.register(registry)
     assert "seller_snapshot" in services
     assert not services["seller_snapshot"]()["ok"]
+
+
+def test_local_view_serves_last_complete_file_while_network_refresh_runs(account, monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    seller, _, _ = account
+    previous = seller.inventory_view(refresh=True)
+    started, resume = threading.Event(), threading.Event()
+    original = seller_api.fetch
+
+    def delayed(*args):
+        started.set()
+        assert resume.wait(timeout=5)
+        return original(*args)
+
+    monkeypatch.setattr(seller_api, "fetch", delayed)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        poll = pool.submit(seller.query, "store", True)
+        try:
+            assert started.wait(timeout=2)
+            cached = pool.submit(seller.inventory_view).result(timeout=2)
+            assert cached["ok"] and cached["as_of"] == previous["as_of"]
+        finally:
+            resume.set()
+        assert poll.result(timeout=5)["ok"]
