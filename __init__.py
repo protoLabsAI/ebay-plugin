@@ -15,15 +15,20 @@ def register(registry) -> None:
     cfg = registry.config or {}
 
     try:
+        from .seller import Seller
         from .tools import build_tools
+
+        seller = Seller(cfg)
 
         for t in build_tools(
             cfg,
+            seller=seller,
             plugin_id=getattr(registry, "plugin_id", "ebay"),
             save_media=getattr(registry, "save_media", None),
             report_gap=getattr(registry, "report_setup_gap", None),
         ):
             registry.register_tool(t)
+        seller.register(registry)
     except Exception:  # noqa: BLE001 — one bad contribution must not sink the rest
         log.exception("[ebay] registering tools failed")
 

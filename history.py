@@ -166,6 +166,24 @@ class PriceHistory:
         payload["age_min"] = max(0, int((now - seen).total_seconds() // 60))
         return payload
 
+    def sold_checks(self, query: str, source: str, limit: int) -> list:
+        """Newest completed sold search per query and condition, ignoring active asks."""
+        words = normalize_key(query).split()
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                """SELECT * FROM checks WHERE id IN
+                   (SELECT MAX(id) FROM checks WHERE source=? AND basis='sold' GROUP BY key,condition)
+                   ORDER BY seen_at DESC""",
+                (source,),
+            )
+            hits = []
+            for row in rows:
+                if all(w in row["key"] for w in words):
+                    hits.append(row)
+                    if len(hits) >= limit:
+                        break
+            return hits
+
     def summary(self, key: str, *, days: int = 90, source: str = "") -> dict:
         """Where the record sits over the last ``days``.
 
