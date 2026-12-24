@@ -1,5 +1,6 @@
 """Authenticated watchlist API and public, data-free view shells."""
 
+import logging
 import math
 import re
 import sqlite3
@@ -102,7 +103,13 @@ def register(registry, monitor):
         try:
             with closing(connect(monitor._path())) as db:
                 return lookup(db, monitor.cfg)
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error) as exc:
+            # Keep private paths and query details out of both logs and responses.
+            logging.getLogger("protoagent.plugins.ebay").warning(
+                "Box Values storage unavailable (%s, code=%s)",
+                type(exc).__name__,
+                getattr(exc, "sqlite_errorname", None) or getattr(exc, "errno", None),
+            )
             raise HTTPException(503, "Acquisition storage unavailable.") from None
 
     @view.get("/deals", response_class=HTMLResponse)

@@ -227,6 +227,7 @@ or passkey login needs none of this.
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
+| `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
 | `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |

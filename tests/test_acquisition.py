@@ -95,7 +95,7 @@ def test_collection_and_local_box_agree_on_offer_net_of_order_costs(acquire, mon
     assert not acquire(action="collection", items=[dict(items[0], quantity=-1)])["ok"]
 
 
-def test_view_shell_and_cached_authenticated_route(tmp_path):
+def test_view_shell_and_cached_authenticated_route(tmp_path, caplog):
     from types import SimpleNamespace
 
     from ebay_plugin import deals
@@ -104,11 +104,18 @@ def test_view_shell_and_cached_authenticated_route(tmp_path):
     from fastapi.testclient import TestClient
 
     app = FastAPI()
-    deals.register(SimpleNamespace(register_router=app.include_router), Monitor({}, lambda: tmp_path / "prices.db"))
+    database = tmp_path / "prices.db"
+    deals.register(SimpleNamespace(register_router=app.include_router), Monitor({}, lambda: database))
     client = TestClient(app)
     assert client.get("/plugins/ebay/acquisition").status_code == 200
     result = client.get("/api/plugins/ebay/acquisition").json()
     assert result["ok"] and len(result["boxes"]) == 7
+
+    database = tmp_path  # A directory cannot be opened as a SQLite file.
+    response = client.get("/api/plugins/ebay/acquisition")
+    assert response.status_code == 503
+    assert "OperationalError" in caplog.text
+    assert str(tmp_path) not in caplog.text + response.text
 
 
 def test_qty_requires_recent_matches_and_fresh_weekly_screen(acquire, monkeypatch):
