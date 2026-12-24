@@ -82,7 +82,8 @@ account. A seller can have active listings without a paid eBay Store subscriptio
   item_id (numeric string) and bulk_quantity 2, 3 or 4. Use action volume with
   watch_id and bulk_quantity to add that quantity to an existing watch, or 0 to
   stop volume checks. On save include bulk_quantity only when requested. This
-  opts into browser sampling in addition to native checks. Report sample size,
+  opts into hidden sampling in an already running eBay browser. If unavailable,
+  keep native singles active and never open a window to retry. Report sample size,
   unavailable checks and stock limits. Never treat advertised_up_to_pct as a
   confirmed price. For verified volume offers give quantity, delivered per-unit
   total, order_total including shipping once, item_savings and link. Prices

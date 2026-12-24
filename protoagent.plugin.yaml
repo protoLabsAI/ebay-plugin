@@ -101,6 +101,6 @@ capabilities:
   # Declarative only (ADR 0071) — stated so the install review is honest about blast radius.
   # The browser subprocess is outside protoAgent's in-process egress fence (ADR 0008): a
   # browser it drives can reach any site the profile can.
-  network: ["*.ebay.com", "*.amazon.com", "*.workers.dev"]
+  network: ["*.ebay.com", "*.amazon.com", "*.workers.dev", "127.0.0.1"]  # local Chrome hidden tabs
   filesystem: scoped   # browser profile, draft files, local price and watch history, deletion reviews
   subprocess: true     # agent-browser CLI and optional local macOS notifications
