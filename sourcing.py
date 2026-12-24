@@ -1,4 +1,4 @@
-"""Native eBay sourcing. Background checks never call the agent or a browser."""
+"""Native eBay sourcing. Only opted-in volume checks use the browser."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .browse import Browse, BrowseError, _listing
 from .fees import Costs, net_proceeds, schedule_from_config
 from .history import PriceHistory
 from .merchant import cents, criteria, rank
+from .volume import Volume, quantity
 from .watches import Watches
 
 
@@ -104,7 +105,7 @@ def photo(url):
     return url if isinstance(url, str) and re.fullmatch(r"https://i\.ebayimg\.com/[a-zA-Z0-9_./~-]{1,500}", url) else ""
 
 
-def evaluate(watch, rows, total, ref, cfg):
+def evaluate(watch, rows, total, ref, cfg, *, sample=None):
     listings = []
     details = {}
     words = re.findall(r"\w+", watch["query"].casefold())
@@ -138,7 +139,7 @@ def evaluate(watch, rows, total, ref, cfg):
         }
     # rank validates item URLs, prices and shipping. Only enrich offers with the same canonical ID.
     scan = rank(
-        {**watch, "max_total": watch["max_total"] or math.inf},
+        {**watch, "max_total": math.inf},
         "Browse API",
         listings,
         len(rows) - len(listings),
@@ -152,24 +153,39 @@ def evaluate(watch, rows, total, ref, cfg):
             info[match[1]] = detail
     scan["reference"] = ref
     scan["needs_reference"] = bool(not ref and (watch.get("discount_pct") or watch.get("min_profit")))
-    matches = []
     for offer in scan["matches"]:
         offer.update(info[offer["item_id"]])
+    if watch.get("bulk_quantity") and sample:
+        # Include above-ceiling singles. Only the exact quantity quote can qualify.
+        quote = scan["volume"] = sample(scan["matches"])
+        if quote.get("verified"):
+            single = next(o for o in scan["matches"] if o["item_id"] == quote["item_id"])
+            scan["matches"].append({**single, **quote})
+            scan["matches"].sort(key=lambda o: o["total"])
+            scan["lowest_total"] = scan["matches"][0]["total"]
+            scan["basis"] += " Volume totals are delivered per unit. Shipping and order_total cover the whole order."
+    matches = []
+    for offer in scan["matches"]:
         cost = offer["total"]
-        if watch.get("strict") and cost >= watch["max_total"]:
-            continue
+        qty = offer.get("quantity", 1)
+        if watch["max_total"]:
+            cap = cents(watch["max_total"]) * qty
+            order = round(offer.get("order_total", cost) * 100)
+            if order > cap or (watch.get("strict") and order == cap):
+                continue
         if scan["needs_reference"]:
             continue
         if ref:
             target = ref["amount"]
-            discount = 100 * (cents(target) - cents(cost)) / cents(target)
+            paid = round(offer.get("order_total", cost) * 100)
+            discount = 100 * (cents(target) * qty - paid) / (cents(target) * qty)
             if watch.get("discount_pct") and discount < watch["discount_pct"]:
                 continue
             offer.update(discount_pct=round(discount, 2), reference=ref)
             if watch.get("postage") is not None:
                 estimate = net_proceeds(
                     sale_price=target,
-                    costs=Costs(item_cost=cost, shipping_cost=watch["postage"]),
+                    costs=Costs(item_cost=((paid + qty - 1) // qty) / 100, shipping_cost=watch["postage"]),
                     schedule=schedule_from_config(cfg.get("fees")),
                 )
                 if watch.get("min_profit") and estimate["net"] < watch["min_profit"]:
@@ -212,6 +228,7 @@ class Monitor:
         self.cfg = cfg
         self._path = path
         self.browse = browse or Browse(cfg)
+        self.volume = Volume(self.browse)
         try:
             raw = float(cfg.get("sourcing_minutes") or 0)
             self.minutes = int(raw) if raw.is_integer() else -1
@@ -298,7 +315,14 @@ class Monitor:
                     continue
                 ref = reference(watch, self._path())
                 rows, total = self.browse.newest(watch)
-                result = evaluate(watch, rows, total, ref, self.cfg)
+                result = evaluate(
+                    watch,
+                    rows,
+                    total,
+                    ref,
+                    self.cfg,
+                    sample=lambda offers, w=watch: self.volume.sample(store, w, offers),
+                )
                 if self.stopped.is_set():
                     break
                 alerts = store.record(wid, result, native=True)
@@ -312,6 +336,7 @@ class Monitor:
                         page=result["page"],
                         needs_reference=result["needs_reference"],
                         reference=ref,
+                        volume=result.get("volume"),
                         match_count=len(result["matches"]),
                         alerts=alerts[:10],
                         alert_count=len(alerts),
@@ -356,8 +381,19 @@ class Monitor:
             ],
         )
 
-    def manage(self, action, watch_id=0, alert_id=0, **options):
+    def manage(self, action, watch_id=0, alert_id=0, *, bulk_quantity=None, item_id="", **options):
         store = self.store()
+        if action == "quote":
+            if problem := self.problem():
+                raise ValueError(problem)
+            if not self.guard.acquire(blocking=False):
+                raise ValueError("A check is already running.")
+            try:
+                return dict(ok=True, volume=self.volume.inspect(store, item_id, quantity(bulk_quantity)))
+            except BrowseError as exc:
+                raise ValueError(str(exc)) from None
+            finally:
+                self.guard.release()
         if action == "check":
             return self.check(watch_id)
         if action == "alerts":
@@ -369,11 +405,17 @@ class Monitor:
                 raise ValueError("History requires a watch_id.")
             return dict(ok=True, readings=store.readings(watch_id))
         if action == "save":
+            if bulk_quantity is not None and bulk_quantity != 0:
+                quantity(bulk_quantity)
             watch_id = store.save(filters(**options))
+            if bulk_quantity is not None:
+                store.set_volume(watch_id, bulk_quantity)
+        elif action == "volume":
+            store.set_volume(watch_id, bulk_quantity)
         elif action in {"pause", "resume", "remove"}:
             store.change(watch_id, action)
         elif action != "list":
-            raise ValueError("Choose save, list, check, alerts, read, history, pause, resume or remove.")
+            raise ValueError("Choose save, volume, quote, list, check, alerts, read, history, pause, resume or remove.")
         saved = store.list()
         states = store.state()
         for w in saved:

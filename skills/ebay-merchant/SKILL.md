@@ -67,6 +67,15 @@ account. A seller can have active listings without a paid eBay Store subscriptio
   strict for under a maximum, and all_words for exact title terms. Leave condition at
   any unless specified. Use exclude_phrases for comma-separated title exclusions such as box only, incomplete. max_total=0 means no ceiling. First check includes existing
   offers. Later alerts cover first sightings and lower delivered prices. Flag partial pages.
+- For quantity savings on a specific US item, use ebay_watch action quote with
+  item_id (numeric string) and bulk_quantity 2, 3 or 4. Use action volume with
+  watch_id and bulk_quantity to add that quantity to an existing watch, or 0 to
+  stop volume checks. On save include bulk_quantity only when requested. This
+  opts into browser sampling in addition to native checks. Report sample size,
+  unavailable checks and stock limits. Never treat advertised_up_to_pct as a
+  confirmed price. For verified volume offers give quantity, delivered per-unit
+  total, order_total including shipping once, item_savings and link. Prices
+  exclude tax. Recheck before acting. Never add to cart or buy.
 - discount_pct uses an exact saved sold search or an explicit resale target. Set postage
   for profit estimates. Supply min_profit only when postage is known. If needs_reference
   is true, explain that alerts are on hold. Ask for a resale estimate or check sold comps.

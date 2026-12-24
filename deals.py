@@ -11,10 +11,16 @@ KIND = "ebay-deal-cards"
 FRAME = "deals.html"
 
 
+_BULK = {"quantity", "order_total", "single_price"}
+
+
 def cards(data):
     return {
         "offers": [
-            {k: o[k] for k in ("item_id", "title", "photo", "total", "price", "shipping", "reason")}
+            {
+                **{k: o[k] for k in ("item_id", "title", "photo", "total", "price", "shipping", "reason")},
+                **({k: o[k] for k in _BULK} if "quantity" in o else {}),
+            }
             for o in data["alerts"][:6]
         ]
     }
@@ -27,7 +33,19 @@ def validate(props):
     for o in offers:
         if (
             not isinstance(o, dict)
-            or set(o) != {"item_id", "title", "photo", "total", "price", "shipping", "reason"}
+            or set(o)
+            != {"item_id", "title", "photo", "total", "price", "shipping", "reason"}
+            | (_BULK if "quantity" in o else set())
+            or (
+                "quantity" in o
+                and (
+                    type(o["quantity"]) is not int
+                    or o["quantity"] not in (2, 3, 4)
+                    or any(
+                        type(o[k]) not in (int, float) or not 0 < o[k] < 6e9 for k in ("order_total", "single_price")
+                    )
+                )
+            )
             or not isinstance(o["title"], str)
             or not 1 <= len(o["title"]) <= 180
             or not isinstance(o["item_id"], str)
@@ -54,6 +72,8 @@ def register(registry, monitor):
         watch_id: int = Field(default=0, ge=0, le=2**53 - 1)
         alert_id: int = Field(default=0, ge=0, le=2**53 - 1)
         query: str = ""
+        bulk_quantity: int | None = Field(default=None, strict=True)
+        item_id: str = ""
         seller: str = ""
         condition: str = "any"
         max_total: float = 0

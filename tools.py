@@ -1243,6 +1243,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
             return json.dumps(_failure(exc))
 
     monitor = monitor or Monitor(cfg, _db_path, browse)
+    monitor.volume.read = lambda url, script: _read_page(_browser(), url, script, settle=False, strict=False)
 
     def _store():
         return watches.Watches(_db_path())
@@ -1316,14 +1317,18 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         postage: float | None = None,
         min_profit: float = 0,
         alert_id: int = 0,
+        bulk_quantity: int | None = None,
+        item_id: str = "",
     ) -> str:
-        """Manage eBay Buy It Now watches. save uses query and/or seller. max_total includes shipping before tax, 0 for no ceiling in native mode. strict=true means strictly less. us_only requires US item location. all_words requires exact title tokens. exclude_phrases skips comma-separated title phrases such as box only, incomplete. condition any/new/used. Optional discount_pct below a recent exact sold median or supplied resale estimate. Supply outbound postage for estimated profit or min_profit. Check schedule.armed and needs_reference. check refreshes one or all. list, pause, resume, remove, history use watch_id. alerts shows recent cards, alert_id pages before that ID. read marks through alert_id. Never buys."""
+        """Manage eBay Buy It Now watches. quote takes numeric item_id as a string and bulk_quantity 2, 3 or 4. volume sets that quantity on watch_id (0 disables). Only use bulk_quantity when requested. It adds sampled browser checks to save or an existing watch, keeping single matches. On volume offers total is per unit delivered, shipping and order_total cover the order. Never infer a price from advertised_up_to_pct. save uses query and/or seller. max_total includes shipping before tax, 0 for no ceiling in native mode. strict=true means strictly less. us_only requires US item location. all_words requires exact title tokens. exclude_phrases skips comma-separated title phrases such as box only, incomplete. condition any/new/used. Optional discount_pct below a recent exact sold median or supplied resale estimate. Supply outbound postage for estimated profit or min_profit. Check schedule.armed and needs_reference. check refreshes one or all. list, pause, resume, remove, history use watch_id. alerts shows recent cards, alert_id pages before that ID. read marks through alert_id. Never buys."""
         try:
-            if monitor.native or action in ("alerts", "read"):
+            if monitor.native or action in ("alerts", "read", "quote"):
                 data = monitor.manage(
                     action,
                     watch_id,
                     alert_id,
+                    bulk_quantity=bulk_quantity,
+                    item_id=item_id,
                     query=query,
                     max_total=max_total,
                     condition=condition,
@@ -1346,7 +1351,8 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
                         return text + "\n" + monitor.encode(KIND, props)
                 return text
             if action == "save" and (
-                seller
+                bulk_quantity
+                or seller
                 or us_only
                 or strict
                 or all_words

@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.8.1
+version: 0.9.0
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials

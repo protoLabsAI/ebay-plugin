@@ -92,11 +92,39 @@ You can always open **Alerts** or ask Merchant to show recent deal alerts in cha
   estimates. They assume resale at the target with seller-paid shipping and deduct
   configured fees and delivered purchase cost. Check fees, variant, tax and other costs
   before acting. No automatic bidding or purchases.
-- The background loop uses Browse directly and consumes no model turns. Set the interval
+- The background loop uses Browse and consumes no model turns. Optional volume checks also use the configured browser. Set the interval
   to zero to stop this loop. The separate legacy **Check saved searches** cron runs agent
   turns only with native polling off. Clear that setting to stop scheduled turns as well.
   Legacy browser checks support basic keyword, condition and price watches. Advanced
   filters require native mode. One-off `ebay_find_deals` searches still sort by price.
+
+### Volume pricing
+
+For a one-time check, give Merchant a US eBay item link and ask for the delivered
+price for two, three or four. For alerts use **eBay Deals → Volume pricing** on a
+watch or choose a quantity when saving it. Choosing **Singles only** turns off
+browser sampling for that watch. A quantity adds a second way to qualify for the
+same delivered **per-unit** ceiling. Single offers remain eligible. Each quantity
+has independent low-price alerts. The latest sample can differ from a past alert.
+
+- Native Browse still screens up to 200 listings, including asks above the limit.
+  Each opted-in watch rotates through up to two item detail requests per check
+  and normally opens at most one eligible item in the configured eBay browser.
+  The browser may become visible. Rechecks of the same item wait at least 15 minutes.
+  Sampling may miss offers. An unavailable browser pauses volume reads for 30 minutes
+  while ordinary API checks continue.
+- The browser reads the public listing and, when linked, the first storefront
+  page at most daily per seller during monitoring. Explicit quotes refresh the store.
+  Seller and advertised item IDs in the local watch database prioritize candidates.
+  Seller observations older than 30 days stop receiving priority. Storewide teaser
+  percentages never set a price.
+- Alerts require a matching item and base price, a specific cheaper quantity tier,
+  sufficient remaining shippable stock, and a USD shipping estimate for the requested
+  quantity. Shipping is charged once for the order. Compare the full delivered amount
+  with the per-unit target times quantity before rounding. Profit estimates round
+  cost per unit up to the cent. Only same-listing offers qualify. Confirm final terms,
+  availability, tax and address-specific shipping at checkout. Merchant never touches
+  the cart or places orders.
 
 ## Seller account setup and cost
 
