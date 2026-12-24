@@ -161,3 +161,41 @@ def test_bulk_can_cross_ceiling_and_has_independent_low(setup, monkeypatch):
         )[0]["item_id"]
         == "100"
     )
+
+
+def test_optional_store_and_stale_listing_do_not_pause_other_checks(setup, monkeypatch):
+    s = setup
+    v = s.mon.volume
+    v.read = lambda url, script: s.page if script == ITEM_JS else {"loaded": False}
+    store = s.mon.store()
+    assert v.inspect(store, "100", 2)["verified"] and not v.retry
+    wid = s.mon.manage("save", query="kit", bulk_quantity=2)["watch_id"]
+    offers = [dict(item_id=i, seller_name="shop", total=int(i)) for i in ("100", "101")]
+
+    def inspect(store, item, qty, offer):
+        if item == "100":
+            v._page("https://www.ebay.com/itm/100", ITEM_JS)
+        return dict(item_id=item, stock_ok=True, verified=True)
+
+    monkeypatch.setattr(v, "inspect", inspect)
+    v.read = lambda url, script: {}
+    result = v.sample(store, store.list(wid)[0], offers)
+    assert result["item_id"] == "101" and result["verified"] and result["failed"] == 1
+    assert not v.retry and not store.candidates(wid, offers)
+    v.read = lambda url, script: {"wall": True}
+    with pytest.raises(ValueError):
+        v._page("https://www.ebay.com/itm/100", ITEM_JS)
+    assert v.retry
+
+
+def test_quantity_edit_during_check_does_not_set_watch_error(setup):
+    s = setup
+    wid = s.mon.manage("save", query="kit", bulk_quantity=2)["watch_id"]
+
+    def edit(target, script):
+        s.mon.manage("volume", wid, bulk_quantity=0)
+        return dict(s.page, store="")
+
+    s.mon.volume.read = edit
+    assert s.mon.check()["skipped"] == [wid]
+    assert not s.mon.store().active_error() and not s.mon.dashboard()["alerts"]

@@ -77,7 +77,7 @@ function watch(w) {
   const tags=[w.us_only?"US only":"Any location",w.condition==="any"?"Any condition":w.condition,w.seller?"Seller "+w.seller:"",w.all_words?"All title words":"",w.exclude_phrases?"Exclude "+w.exclude_phrases:"",w.discount_pct?w.discount_pct+"% below target":"",w.min_profit?"Min profit "+money(w.min_profit):"",w.resale?"Target "+money(w.resale):""];
   const v=s?.volume;
   const bulk='<label class="meta">Volume pricing <select class="pl-input" data-volume="'+Number(w.watch_id)+'">'+[0,2,3,4].map(q=>'<option value="'+q+'" '+((w.bulk_quantity||0)===q?'selected':'')+'>'+(q?'Also check buying '+q:'Singles only')+'</option>').join("")+'</select></label>';
-  const sample=v?'<p class="meta">'+esc('Buy '+v.quantity+' · Sampled '+v.checked+' of '+v.candidates+' · '+v.status+(v.verified?' '+money(v.order_total)+' delivered for '+v.quantity+'.':'')+(v.store_warning?' '+v.store_warning:''))+'</p>':'';
+  const sample=v?'<p class="meta">'+esc('Buy '+v.quantity+' · Sampled '+v.checked+' of '+v.candidates+(v.failed?' · '+v.failed+' unavailable':'')+' · '+v.status+(v.verified?' '+money(v.order_total)+' delivered for '+v.quantity+'.':'')+(v.store_warning?' '+v.store_warning:''))+'</p>':'';
   const label=!cap?"Any price":(w.strict?"Under ":"Up to ")+money(cap);
   const when=w.last_check?"Checked "+stamp(w.last_check.checked_at):"Awaiting first check";
   const button=(a,t)=>'<button class="pl-btn pl-btn--sm" data-id="'+Number(w.watch_id)+'" data-action="'+a+'">'+t+'</button>';

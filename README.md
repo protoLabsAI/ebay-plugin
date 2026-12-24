@@ -109,7 +109,8 @@ has independent low-price alerts. The latest sample can differ from a past alert
 
 - Native Browse still screens up to 200 listings, including asks above the limit.
   Each opted-in watch rotates through up to two item detail requests per check
-  and normally opens at most one eligible item in the configured eBay browser.
+  and opens one eligible listing in the configured eBay browser, trying a second
+  candidate if the first listing is unreadable.
   The browser may become visible. Rechecks of the same item wait at least 15 minutes.
   Sampling may miss offers. An unavailable browser pauses volume reads for 30 minutes
   while ordinary API checks continue.

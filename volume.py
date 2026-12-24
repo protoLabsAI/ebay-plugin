@@ -15,7 +15,7 @@ ITEM_JS = r"""(()=>{
  const tiers=[...document.querySelectorAll(".x-volume-pricing__pill > *")]
    .filter(b=>!b.disabled && b.getAttribute("aria-disabled")!=="true")
    .map(b=>b.innerText.trim().slice(0,150)).slice(0,6);
- return {url:location.href,canonical:one("link[rel=canonical]")?.href,
+ return {url:location.href,wall:/verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",canonical:one("link[rel=canonical]")?.href,
     store:one(".x-sellercard-atf a[href*='/str/']")?.pathname,
     price:price?.innerText?.trim(),qty:one(".x-quantity")?.innerText?.slice(0,120),tiers};
 })()"""
@@ -28,7 +28,7 @@ STORE_JS = r"""(()=>{
    const ad=card.innerText.match(/Save up to (\d{1,2})% when you buy more/i);
    if(id && ad)offers[id]=Number(ad[1]);
  }
- return {url:location.href,offers,loaded:cards.length>0};
+ return {url:location.href,wall:/verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",offers,loaded:cards.length>0};
 })()"""
 
 
@@ -89,12 +89,17 @@ class Volume:
             raise ValueError("Volume browser unavailable.")
         try:
             page = self.read(url, script)
-            if not (page.get("price") if script == ITEM_JS else page.get("loaded")):
-                raise ValueError("No listing or store content.")
-            return page
         except Exception:
+            # A failed supplemental storefront must not silence other watches.
+            if script == ITEM_JS:
+                self.retry = time.monotonic() + 1800
+            raise ValueError("Could not read the eBay page.") from None
+        if page.get("wall"):
             self.retry = time.monotonic() + 1800
-            raise ValueError("Could not read eBay. Volume browser checks paused for 30 minutes.") from None
+            raise ValueError("eBay browser access interrupted. Volume checks paused for 30 minutes.")
+        if not (page.get("price") if script == ITEM_JS else page.get("loaded")):
+            raise ValueError("Missing listing or storefront content.")
+        return page
 
     def inspect(self, store, item, qty, expected=None):
         quantity(qty)
@@ -186,18 +191,26 @@ class Volume:
             return dict(out, status="No eligible listings.")
         if time.monotonic() < self.retry:
             return dict(out, status="Browser unavailable. Volume checks paused for up to 30 minutes.")
-        try:
-            for offer in store.candidates(watch["watch_id"], offers):
-                item = offer["item_id"]
-                result = self.inspect(store, item, qty, offer)
-                out["checked"] += 1
-                store.sampled(watch["watch_id"], item)
-                out = {"candidates": len(offers), "checked": out["checked"], **result}
-                if "stock_ok" in result and (result["stock_ok"] or "advertised_up_to_pct" in result):
+        failed = 0
+        for offer in store.candidates(watch["watch_id"], offers):
+            # Rotate past stale and unreadable listings as well as successful checks.
+            store.sampled(watch["watch_id"], offer["item_id"])
+            out["checked"] += 1
+            try:
+                result = self.inspect(store, offer["item_id"], qty, offer)
+            except (BrowseError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError) as exc:
+                if isinstance(exc, BrowseError) and ("rate limit" in str(exc) or "denied" in str(exc)):
+                    self.retry = time.monotonic() + 1800
+                failed += 1
+                out["status"] = "Volume check unavailable. Verify eBay access and browser."
+                if time.monotonic() < self.retry:
                     break
-        except (BrowseError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError) as exc:
-            if isinstance(exc, BrowseError) and ("rate limit" in str(exc) or "denied" in str(exc)):
-                self.retry = time.monotonic() + 1800
-            return dict(out, verified=False, status="Volume check unavailable. Verify eBay access and browser.")
+                continue
+            out = {"candidates": len(offers), "checked": out["checked"], **result}
+            if result.get("stock_ok") or "advertised_up_to_pct" in result or time.monotonic() < self.retry:
+                break
+        if failed:
+            out["failed"] = failed
+        out.setdefault("verified", False)
         out.setdefault("status", "Waiting for next volume sample.")
         return out

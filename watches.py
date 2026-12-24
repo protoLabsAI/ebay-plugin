@@ -77,6 +77,10 @@ def schedule(cfg, plugin_id, active):
     }
 
 
+class WatchChanged(ValueError):
+    """A concurrent operator change invalidated an in-flight observation."""
+
+
 class Watches:
     def __init__(self, path):
         self.path = Path(path).expanduser()
@@ -175,7 +179,11 @@ class Watches:
     def sampled(self, wid, item):
         with closing(self.connect()) as db, db:
             db.execute("DELETE FROM deal_volume_samples WHERE touched<?", (time.time() - 86400,))
-            db.execute("INSERT OR REPLACE INTO deal_volume_samples VALUES(?,?,?)", (wid, item, time.time()))
+            if not db.execute(
+                "INSERT OR REPLACE INTO deal_volume_samples SELECT id,?,? FROM deal_watches WHERE id=? AND NOT paused",
+                (item, time.time(), wid),
+            ).rowcount:
+                raise WatchChanged("Watch paused or removed during the check.")
 
     def candidates(self, wid, offers):
         now = time.time()
@@ -220,13 +228,13 @@ class Watches:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM deal_watches WHERE id=? AND NOT paused", (watch_id,)).fetchone():
-                raise ValueError("Watch paused or removed during the check.")
+                raise WatchChanged("Watch paused or removed during the check.")
             if native:
                 current = json.loads(
                     db.execute("SELECT search FROM deal_watches WHERE id=?", (watch_id,)).fetchone()[0]
                 )
                 if current.get("bulk_quantity") != result.get("bulk_quantity"):
-                    raise ValueError("Volume quantity changed during the check.")
+                    raise WatchChanged("Volume quantity changed during the check.")
 
             def offer_key(o):
                 return o["item_id"] + (f"/{o['quantity']}" if o.get("quantity") else "")

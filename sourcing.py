@@ -19,7 +19,7 @@ from .fees import Costs, net_proceeds, schedule_from_config
 from .history import PriceHistory
 from .merchant import cents, criteria, rank
 from .volume import Volume, quantity
-from .watches import Watches
+from .watches import WatchChanged, Watches
 
 
 def filters(
@@ -342,6 +342,8 @@ class Monitor:
                         alert_count=len(alerts),
                     )
                 )
+            except WatchChanged:
+                continue
             except (
                 BrowseError,
                 ValueError,
