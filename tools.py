@@ -1197,6 +1197,77 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         return cfg.get("history_db") or _default_history_db()
 
     @tool
+    def ebay_acquisition(
+        action: str = "boxes",
+        query: str = "",
+        landed: float | None = None,
+        budget: float | None = None,
+        ids: list[str] | None = None,
+        observed: str = "",
+        items: list[dict] | None = None,
+        source: str = "",
+        sealed: str = "",
+        stress_pct: float = 10,
+        margin_pct: float = 15,
+        tax_pct: float = 7,
+        reserve_pct: float = 3,
+        hourly: float = 20,
+    ) -> str:
+        """Rank Battleforces/FOMO boxes or appraise a collection. Never purchases.
+        boxes: fast local catalog, optional name or faction query, landed USD per box and optional budget.
+        research: exact US query in Seller Hub (30 days, up to 50 rows). screen: same query, observed and
+        matching string listing ids only. week: check 7-day matches after screen for quantity. refresh: recheck previously screened IDs and titles in both windows. Never mix packs, variants or condition.
+        collection: items [{name,query,quantity,postage,pack,minutes}], one query per distinct sale unit,
+        landed for the entire lot. save_box: query=unique box name, sealed=sealed search query, source=https contents
+        URL and items as for collection. Use official contents. Excluded lines earn nothing. Verify supply before buying."""
+        from contextlib import closing
+        from datetime import UTC, datetime
+
+        from . import acquisition as ac
+
+        try:
+            query = query.strip()
+            opts = dict(
+                stress_pct=stress_pct, margin_pct=margin_pct, tax_pct=tax_pct, reserve_pct=reserve_pct, hourly=hourly
+            )
+            ac.validate(landed, budget, opts)
+            if len(query) > 180:
+                raise ValueError("Use a shorter search.")
+            if action != "boxes" and action != "collection" and not query:
+                raise ValueError("Supply a query.")
+            with closing(ac.connect(_db_path())) as db:
+
+                def research(days):
+                    page = _read_page(
+                        _browser(), ac.research_url(query, days), ac.SCRIPT, selector=".aggregate-metric", settle=False
+                    )
+                    return ac.parse(query, page, datetime.now(UTC).isoformat(), days)
+
+                if action == "research":
+                    data = research(30)
+                    ac.save(db, "research", query, data)
+                elif action in {"week", "refresh"}:
+                    monthly = research(30) if action == "refresh" else None
+                    data = ac.week(db, research(7), monthly)
+                elif action == "screen" and ids is not None:
+                    data = ac.screen(db, query, observed, ids)
+                elif action == "collection":
+                    data = ac.collection(db, cfg, items, landed, budget, opts)
+                elif action == "save_box":
+                    data = ac.add_box(db, query, sealed, source, items)
+                elif action == "boxes":
+                    data = ac.lookup(db, cfg, query, landed, budget, **opts)
+                else:
+                    raise ValueError(
+                        "Choose boxes, research, week, refresh, screen (requires ids), collection or save_box."
+                    )
+                return json.dumps({"ok": True, **data}, allow_nan=False)
+        except (ValueError, BrowserError, EbayError) as exc:
+            return json.dumps(_failure(exc))
+        except (OSError, sqlite3.Error):
+            return json.dumps(_failure(EbayError("Acquisition storage unavailable.", "storage")))
+
+    @tool
     def ebay_seller_draft(draft_id: int, action: str = "status") -> str:
         """Manage one prepared draft. Only submit when the operator requested an unpublished draft
         in their eBay account. submit sends a Draft-only CSV to US Seller Hub once. status verifies
@@ -1399,6 +1470,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
 
     return [
         *build_seller_tools(seller or Seller(cfg), _history, domain),
+        ebay_acquisition,
         ebay_prepare_listing,
         ebay_seller_draft,
         ebay_find_deals,

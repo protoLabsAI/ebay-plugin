@@ -89,6 +89,22 @@ def register(registry, monitor):
     view = APIRouter()
     api = APIRouter()
 
+    @view.get("/acquisition", response_class=HTMLResponse)
+    def acquisition_page():
+        return Path(__file__).with_name("acquisition.html").read_text(encoding="utf8")
+
+    @api.get("/acquisition")
+    def acquisition_data():
+        from contextlib import closing
+
+        from .acquisition import connect, lookup
+
+        try:
+            with closing(connect(monitor._path())) as db:
+                return lookup(db, monitor.cfg)
+        except (OSError, sqlite3.Error):
+            raise HTTPException(503, "Acquisition storage unavailable.") from None
+
     @view.get("/deals", response_class=HTMLResponse)
     def page():
         return Path(__file__).with_name("dashboard.html").read_text(encoding="utf8")

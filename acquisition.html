@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Box Values</title>
+<script>
+const BASE=location.pathname.split("/plugins/")[0];
+const css=document.createElement("link");css.rel="stylesheet";css.href=BASE+"/_ds/plugin-kit.css";document.head.append(css);
+</script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--pl-color-bg,#fff);color:var(--pl-color-fg,#192632);font:14px/1.5 var(--pl-font-sans,system-ui);font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:clamp(12px,3vw,32px)}
+h1{font-size:26px;margin:0;letter-spacing:-.8px}p{margin:4px 0 10px}
+header,.filters,.line,.top{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr;margin:20px 0}
+input,button,select{padding:9px 12px;border-radius:7px;border:1px solid var(--pl-color-border,#cdd6da);background:var(--pl-color-bg,#fff);color:inherit;font:inherit}
+input{display:block;margin-top:4px;width:100%;min-width:0}button,summary{cursor:pointer}
+label{min-width:0;font-weight:550;font-size:13px}
+small,.muted,#status{font-size:12px;color:var(--pl-color-fg-muted,#586b77)}
+small{display:block;font-weight:400}
+details{margin:9px 0;border:1px solid var(--pl-color-border,#cdd6da);border-radius:10px;overflow:hidden}
+summary{display:grid;grid-template-columns:22px minmax(0,2fr) repeat(3,minmax(0,1fr));align-items:center;padding:15px;gap:10px;font-weight:600;overflow-wrap:anywhere}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"›";font-size:24px}details[open] summary::before{transform:rotate(90deg)}
+summary:hover,details[open] summary{background:var(--pl-color-bg-inset,#f1f7f7)}
+strong,a{color:var(--pl-color-accent,#126d68)}strong{font-size:18px}
+.body{padding:15px}.line{display:grid;grid-template-columns:2fr 1fr 1.1fr 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--pl-color-border,#cdd6da);overflow-wrap:anywhere}
+.line span:last-child{text-align:right}.title{margin:16px 0 3px;font-weight:600}.body p{margin-top:8px}
+#list{margin-bottom:18px}.off{color:var(--pl-color-status-error,#90362a)}
+@media(max-width:650px){.filters{grid-template-columns:1fr 1fr}.filters label:first-child{grid-column:1/-1}summary{grid-template-columns:14px 1fr 1fr 1fr;padding:10px 8px;gap:6px}summary .name{grid-column:2/-1}summary .price{grid-column:2}.line{grid-template-columns:1.6fr 1fr 1fr;font-size:13px}.line span:first-child{grid-column:1/-1}.body{padding:10px}}
+</style></head>
+<body><main>
+<header><h1>Box Values</h1><button id="reload">Reload cache</button></header>
+<p class="muted">30-day US sold samples · Expand a box for its contents</p>
+<div class="filters">
+<label>Find a box or model<input type="search" id="filter" placeholder="Faction, release or component"></label>
+<label>All-in cost per box ($)<input type="number" id="cost" step=".01" min=".01" placeholder="Include tax &amp; freight"></label>
+<label>Available cash ($)<input type="number" id="cash" step=".01" min=".01" placeholder="Optional"></label>
+</div>
+<div class="top"><div role="status" id="status">Loading saved evidence…</div>
+<select aria-label="Rank by" id="sort"><option value="limit">Max cost</option><option value="gross">Sealed price</option><option value="split">Split ceiling</option><option value="weekly">Weekly sales</option></select></div><div id="list"></div>
+<p id="terms" class="muted"></p>
+<p class="muted">Only reviewed matches contribute. Explicit presales, thin or concentrated samples and checks older than seven days earn $0. The quantity shown limits each box separately to cash and 10% of monthly sales, with five listings, a top share up to 50% and five weekly sales checked in the last 48 hours. Zero can mean insufficient evidence. It is a planning ceiling. Confirm current prices, stock and purchase limits before ordering.</p>
+<p class="muted">To update evidence, ask Merchant in chat to refresh the exact box or send a photo of a collection. Reload here after review.</p>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=x=>x==null?"—":Number(x).toLocaleString("en-US",{style:"currency",currency:"USD"});
+let data,kit;
+function path(title,p){
+  const rows=p.lines.map(l=>'<div class="line"><span>'+l.quantity+' × '+esc(l.name)+'<small>'+esc(l.query)+'</small></span><span>'+money(l.basis??l.price)+'<small>Basis each</small></span><span>'+(l.sold??"—")+' / 30d<small>'+(l.weekly??"—")+' / 7d · '+(l.listings??"—")+' listings · '+(l.observed?new Date(l.observed).toLocaleDateString():"unchecked")+'</small></span><span>'+money(l.net)+'<small>'+esc(l.excluded||"After costs")+'</small></span></div>').join("");
+  return '<div class="title">'+title+' · '+money(p.limit)+' ceiling</div>'+rows+
+    '<p class="muted">'+money(p.gross)+' item value · '+money(p.stress)+' stressed · '+money(p.fees)+' fees · '+money(p.shipping)+' shipping &amp; packing · '+money(p.labor)+' labor · '+money(p.reserve)+' reserve</p>';
+}
+function render(){
+  if(!data)return;
+  const terms=$("filter").value.toLowerCase().trim().split(/\s+/).filter(t=>!["40k","warhammer","battleforce","box","fomo"].includes(t));
+  const cost=$("cost").valueAsNumber,cash=$("cash").valueAsNumber;
+  const open=new Set([...document.querySelectorAll("details[open]")].map(el=>el.dataset.name));
+  const boxes=data.boxes.filter(b=>terms.every(t=>[b.name,b.notes,b.sealed.lines[0].query,...b.split.lines.map(l=>l.name+" "+l.query)].join(" ").toLowerCase().includes(t)));
+  const score=b=>({limit:b.limit,gross:b.sealed.gross,split:b.split.limit,weekly:b.sealed.lines[0].weekly}[$("sort").value]||0);
+  boxes.sort((a,b)=>score(b)-score(a));
+  $("status").textContent=boxes.length?boxes.length+" matching · "+boxes.filter(b=>b.limit>0).length+" with a supported ceiling":"No matches. Ask Merchant to add the release from its official contents page.";
+  $("list").innerHTML=boxes.map(b=>{
+    const route=b[b.best],quote=route&&cost>=.01,pass=quote&&cost<=b.limit;
+    const units=pass&&cash>0?Math.min(route.capacity,Math.floor(Math.round(cash*100)/Math.round(cost*100))):0;
+    const message=quote?(pass?(cash>0?units+" max at budget":"Within ceiling"):"Over ceiling"):"Split evidence";
+    const estimate=quote?money(route.net-cost):b.split.covered+" / "+b.split.lines.length;
+    return '<details data-name="'+esc(b.name)+'" '+(open.has(b.name)||boxes.length===1?"open":"")+'><summary><span class="name">'+esc(b.name)+'<small>'+esc(b.best?b.best+" · "+route.orders+" orders":"Needs sold evidence")+'</small></span><span class="price"><strong>'+money(b.limit)+'</strong><small>Max cost</small></span><span>'+money(b.sealed.lines[0].basis)+'<small>Sealed · '+(b.sealed.lines[0].weekly??"—")+' / 7d</small></span><span class="'+(quote&&!pass?"off":"")+'">'+estimate+'<small>'+(quote?"Profit · ":"")+message+'</small></span></summary>'+
+     '<div class="body"><a target="_blank" rel="noopener noreferrer" href="'+esc(b.source)+'">Contents source ↗</a> '+esc(b.notes)+path("Sealed",b.sealed)+'<p>Split prices cover '+b.split.priced+' of '+b.split.lines.length+' lines at '+money(b.split.indicative)+' gross including thin samples. Only '+b.split.covered+' count toward the ceiling.</p>'+path("Split",b.split)+'</div></details>';
+  }).join("");
+}
+async function load(){
+  $("reload").disabled=true;
+  try{
+    const res=await kit.apiFetch("/api/plugins/ebay/acquisition");
+    if(!res.ok)throw Error();
+    data=await res.json();
+    $("terms").textContent="Estimates use the lower of median listing average and unit-weighted item price, capped at the recent weekly mean when available. Prices stressed −10%, target 15% after labor at $20/h, reserve 3%, assumed buyer tax 7%, eBay rate "+data.fees.final_value_pct+"% plus applicable order and configured fees."+(data.fees.verified?"":" Verify the fee schedule.");
+    render();
+  }catch{data=null;$("list").replaceChildren();$("status").textContent="Cannot load saved prices. Check the connection and reload.";}
+  finally{$("reload").disabled=false;}
+}
+for(const id of ["filter","cost","cash","sort"])$(id).oninput=render;
+$("reload").onclick=load;
+let ready=false;
+function boot(){if(!ready){ready=true;load();}}
+try{kit=await import(BASE+"/_ds/plugin-kit.js");kit.initPluginView(boot);setTimeout(boot,800);}
+catch{$("status").textContent="Open this view in Merchant.";}
+</script></body></html>

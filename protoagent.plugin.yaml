@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.9.0
+version: 0.10.0
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
@@ -89,8 +89,11 @@ settings:
   - { key: watch_cron, label: "Check saved searches", type: string, description: "Leave blank for manual checks. Set a five-field cron such as 0 9 * * * for daily checks at 9 am. Without API credentials this opens your browser." }
   - { key: watch_timezone, label: "Watch timezone", type: string, description: "IANA timezone such as America/Los_Angeles. Blank uses UTC." }
 
+emits:
+  - { topic: ebay.deals, summary: "A saved search found new deals." }
 views:
   - { id: deals, label: "eBay Deals", icon: Tags, path: /plugins/ebay/deals }
+  - { id: acquisition, label: "Box Values", icon: Package, path: /plugins/ebay/acquisition }
 public_paths:
   - /plugins/ebay/deals.html
 

@@ -1,0 +1,256 @@
+[
+  {
+    "name": "Chaos Knights · Helhunt Lance (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Chaos Knights Helhunt Lance",
+    "notes": "Ruinator or Abominant, Rampager or Desecrator. Each War Dog builds as Stalker, Brigand or Karnivore.",
+    "items": [
+      {
+        "name": "Knight Ruinator",
+        "query": "Chaos Knight Ruinator NOS",
+        "quantity": 1,
+        "postage": 13
+      },
+      {
+        "name": "War Dog",
+        "query": "War Dog Brigand Stalker",
+        "quantity": 4,
+        "postage": 6
+      }
+    ]
+  },
+  {
+    "name": "Orks · Armoured Blitzmob (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Orks Battleforce Armoured Blitzmob",
+    "notes": "Battlewagon can build as a Gunwagon.",
+    "items": [
+      {
+        "name": "Warboss in Mega Armour",
+        "query": "Ork Warboss in Mega Armour",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Battlewagon",
+        "query": "Orks Battlewagon new on sprue",
+        "quantity": 1,
+        "postage": 11
+      },
+      {
+        "name": "Deff Dread",
+        "query": "Ork Deff Dread",
+        "quantity": 1,
+        "postage": 8
+      },
+      {
+        "name": "3 Meganobz",
+        "query": "Orks Meganobz NOS",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "10 Ork Boyz",
+        "query": "Ork Boyz 10",
+        "quantity": 1,
+        "postage": 7
+      }
+    ]
+  },
+  {
+    "name": "Space Wolves · Champions of Fenris (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Space Wolves Champions of Fenris Battleforce",
+    "notes": "15 Terminators in three groups of five.",
+    "items": [
+      {
+        "name": "Logan Grimnar",
+        "query": "Logan Grimnar",
+        "quantity": 1,
+        "postage": 8
+      },
+      {
+        "name": "Arjac Rockfist",
+        "query": "Arjac Rockfist",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "5 Wolf Guard Terminators",
+        "query": "Wolf Guard Terminators new on sprue",
+        "quantity": 3,
+        "postage": 7
+      }
+    ]
+  },
+  {
+    "name": "Necrons · Disciples of the Nekrosor (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Necrons Disciples of the Nekrosor",
+    "notes": "Warriors and Scarabs priced together.",
+    "items": [
+      {
+        "name": "C’tan Shard of the Nightbringer",
+        "query": "C'tan Nightbringer",
+        "quantity": 1,
+        "postage": 10
+      },
+      {
+        "name": "Nekrosor Ammentar",
+        "query": "Nekrosor Ammentar",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "3 Ophydian Destroyers",
+        "query": "Ophydian Destroyers",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "Canoptek Doomstalker",
+        "query": "Canoptek Doomstalker",
+        "quantity": 1,
+        "postage": 9
+      },
+      {
+        "name": "10 Warriors + 3 Scarab Swarms",
+        "query": "Necron Warriors Scarabs NOS",
+        "quantity": 1,
+        "postage": 8
+      }
+    ]
+  },
+  {
+    "name": "Space Marines · Indomitus Task Force (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Space Marines Indomitus Task Force Battleforce",
+    "notes": "",
+    "items": [
+      {
+        "name": "Captain in Terminator Armour",
+        "query": "Captain Terminator Armour NOS",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Chaplain",
+        "query": "Space Marines Chaplain NOS",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Redemptor Dreadnought",
+        "query": "Redemptor Dreadnought NOS",
+        "quantity": 1,
+        "postage": 9
+      },
+      {
+        "name": "5 Terminators",
+        "query": "Space Marines 5 Terminators NOS",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "5 Assault Intercessors",
+        "query": "Space Marines Assault Intercessors 5",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "10 Intercessors",
+        "query": "10 Intercessors new on sprue",
+        "quantity": 1,
+        "postage": 7
+      }
+    ]
+  },
+  {
+    "name": "Blood Angels · Angelus Assault Force (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Blood Angels Angelus Assault Force",
+    "notes": "Check shared upgrades before pricing the frame separately.",
+    "items": [
+      {
+        "name": "Commander Dante",
+        "query": "Commander Dante Blood Angels",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Blood Angels Chaplain with Jump Pack",
+        "query": "Blood Angels Jump Pack Chaplain",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Death Company Brutalis Dreadnought",
+        "query": "Brutalis Dreadnought",
+        "quantity": 1,
+        "postage": 9
+      },
+      {
+        "name": "3 Sanguinary Guard",
+        "query": "Sanguinary Guard",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "5 Death Company Marines with Jump Packs",
+        "query": "Death Company Jump Pack Intercessors 5 NOS",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "Blood Angels Upgrade Frame",
+        "query": "Blood Angels Upgrade Sprue",
+        "quantity": 1,
+        "postage": 6
+      }
+    ]
+  },
+  {
+    "name": "Chaos Space Marines · Cult of Destruction (2026)",
+    "source": "https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/",
+    "sealed": "Cult of Destruction Battleforce",
+    "notes": "Verify shared sprues before separating models.",
+    "items": [
+      {
+        "name": "Warpsmith",
+        "query": "Warpsmith",
+        "quantity": 1,
+        "postage": 6
+      },
+      {
+        "name": "Defiler",
+        "query": "Defiler NOS",
+        "quantity": 1,
+        "postage": 12
+      },
+      {
+        "name": "Venomcrawler",
+        "query": "Venomcrawler NOS",
+        "quantity": 1,
+        "postage": 8
+      },
+      {
+        "name": "2 Obliterators",
+        "query": "Obliterators 2 NOS",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "5 Havocs",
+        "query": "Havocs NOS",
+        "quantity": 1,
+        "postage": 7
+      },
+      {
+        "name": "3 Mutilators",
+        "query": "Mutilators Chaos",
+        "quantity": 1,
+        "postage": 7
+      }
+    ]
+  }
+]
