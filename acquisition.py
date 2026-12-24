@@ -174,12 +174,13 @@ def parts(items):
     result = []
     for item in items:
         p = {"quantity": 1, "postage": 6, "pack": 1, "minutes": 10, **item}
-        if set(p) != {"name", "query", "quantity", "postage", "pack", "minutes"} or any(
+        if set(p) - {"price_cap"} != {"name", "query", "quantity", "postage", "pack", "minutes"} or any(
             not isinstance(p[k], str) or not p[k].strip() or len(p[k]) > 180 for k in ("name", "query")
         ):
             raise ValueError("Each row needs a name and exact sold query. Optional quantity, postage, pack, minutes.")
         if (
-            type(p["quantity"]) is not int
+            ("price_cap" in p and (type(p["price_cap"]) not in (int, float) or not 0.01 <= p["price_cap"] <= 1_000_000))
+            or type(p["quantity"]) is not int
             or not 1 <= p["quantity"] <= 10000
             or not all(type(p[k]) in (float, int) and 0 <= p[k] <= 10000 for k in ("postage", "pack", "minutes"))
         ):
@@ -258,6 +259,7 @@ def value(lines, reviews, schedule, landed, *, stress_pct=10, margin_pct=15, tax
             continue
         recent = r.get("weekly_observed") and now - datetime.fromisoformat(r["weekly_observed"]) <= timedelta(days=2)
         price = min(r["price"], r.get("weekly_price") or r["price"]) if recent else r["price"]
+        price = min(price, part.get("price_cap", price))
         row["basis"] = price
         stress = round(price * (1 - stress_pct / 100), 2)
         fees = net_proceeds(sale_price=stress, sales_tax=stress * tax_pct / 100, schedule=schedule, promoted=True)[

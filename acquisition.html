@@ -48,7 +48,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const money=x=>x==null?"—":Number(x).toLocaleString("en-US",{style:"currency",currency:"USD"});
 let data,kit;
 function path(title,p){
-  const rows=p.lines.map(l=>'<div class="line"><span>'+l.quantity+' × '+esc(l.name)+'<small>'+esc(l.query)+'</small></span><span>'+money(l.basis??l.price)+'<small>Basis each</small></span><span>'+(l.sold??"—")+' / 30d<small>'+(l.weekly??"—")+' / 7d · '+(l.listings??"—")+' listings · '+(l.observed?new Date(l.observed).toLocaleDateString():"unchecked")+'</small></span><span>'+money(l.net)+'<small>'+esc(l.excluded||"After costs")+'</small></span></div>').join("");
+  const rows=p.lines.map(l=>'<div class="line"><span>'+l.quantity+' × '+esc(l.name)+'<small>'+esc(l.query)+'</small></span><span>'+money(l.basis??l.price)+'<small>Basis each'+(l.price_cap?" · capped":"")+'</small></span><span>'+(l.sold??"—")+' / 30d<small>'+(l.weekly??"—")+' / 7d · '+(l.listings??"—")+' listings · '+(l.observed?new Date(l.observed).toLocaleDateString():"unchecked")+'</small></span><span>'+money(l.net)+'<small>'+esc(l.excluded||"After costs")+'</small></span></div>').join("");
   return '<div class="title">'+title+' · '+money(p.limit)+' ceiling</div>'+rows+
     '<p class="muted">'+money(p.gross)+' item value · '+money(p.stress)+' stressed · '+money(p.fees)+' fees · '+money(p.shipping)+' shipping &amp; packing · '+money(p.labor)+' labor · '+money(p.reserve)+' reserve</p>';
 }
@@ -66,8 +66,8 @@ function render(){
     const units=pass&&cash>0?Math.min(route.capacity,Math.floor(Math.round(cash*100)/Math.round(cost*100))):0;
     const message=quote?(pass?(cash>0?units+" max at budget":"Within ceiling"):"Over ceiling"):"Split evidence";
     const estimate=quote?money(route.net-cost):b.split.covered+" / "+b.split.lines.length;
-    return '<details data-name="'+esc(b.name)+'" '+(open.has(b.name)||boxes.length===1?"open":"")+'><summary><span class="name">'+esc(b.name)+'<small>'+esc(b.best?b.best+" · "+route.orders+" orders":"Needs sold evidence")+'</small></span><span class="price"><strong>'+money(b.limit)+'</strong><small>Max cost</small></span><span>'+money(b.sealed.lines[0].basis)+'<small>Sealed · '+(b.sealed.lines[0].weekly??"—")+' / 7d</small></span><span class="'+(quote&&!pass?"off":"")+'">'+estimate+'<small>'+(quote?"Profit · ":"")+message+'</small></span></summary>'+
-     '<div class="body"><a target="_blank" rel="noopener noreferrer" href="'+esc(b.source)+'">Contents source ↗</a> '+esc(b.notes)+path("Sealed",b.sealed)+'<p>Split prices cover '+b.split.priced+' of '+b.split.lines.length+' lines at '+money(b.split.indicative)+' gross including thin samples. Only '+b.split.covered+' count toward the ceiling.</p>'+path("Split",b.split)+'</div></details>';
+    return '<details data-name="'+esc(b.name)+'" '+(open.has(b.name)||boxes.length===1?"open":"")+'><summary><span class="name">'+esc(b.name)+'<small>'+esc(b.best?b.best+" · "+route.orders+(route.orders===1?" order":" orders"):"Needs sold evidence")+'</small></span><span class="price"><strong>'+money(b.limit)+'</strong><small>Max cost</small></span><span>'+money(b.sealed.lines[0].basis)+'<small>Sealed · '+(b.sealed.lines[0].weekly??"—")+' / 7d</small></span><span class="'+(quote&&!pass?"off":"")+'">'+estimate+'<small>'+(quote?"Profit · ":"")+message+'</small></span></summary>'+
+     '<div class="body"><a target="_blank" rel="noopener noreferrer" href="'+esc(b.source)+'">Contents source ↗</a> '+esc(b.notes)+path("Sealed",b.sealed)+'<p>Split prices cover '+b.split.priced+' of '+b.split.lines.length+' lines at '+money(b.split.indicative)+' gross including thin samples. Credited lines · '+b.split.covered+'.</p>'+path("Split",b.split)+'</div></details>';
   }).join("");
 }
 async function load(){

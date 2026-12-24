@@ -159,3 +159,10 @@ def test_find_by_model_and_reject_expired_checks(acquire, monkeypatch):
     (box,) = acquire(query="War Dog battleforce")["boxes"]
     assert box["limit"] is None
     assert box["sealed"]["lines"][0]["excluded"] == "stale"
+
+
+def test_competing_price_can_lower_but_never_raise_evidence(acquire, monkeypatch):
+    price_query(acquire, monkeypatch, "NOS", 100)
+    for ask, basis in [(58.65, 58.65), (150, 100)]:
+        result = acquire(action="collection", items=[dict(name="Kit", query="NOS", price_cap=ask)])
+        assert result["lot"]["gross"] == basis

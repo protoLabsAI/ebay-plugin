@@ -1217,8 +1217,8 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         boxes: fast local catalog, optional name or faction query, landed USD per box and optional budget.
         research: exact US query in Seller Hub (30 days, up to 50 rows). screen: same query, observed and
         matching string listing ids only. week: check 7-day matches after screen for quantity. refresh: recheck previously screened IDs and titles in both windows. Never mix packs, variants or condition.
-        collection: items [{name,query,quantity,postage,pack,minutes}], one query per distinct sale unit,
-        landed for the entire lot. save_box: query=unique box name, sealed=sealed search query, source=https contents
+        collection: items [{name,query,quantity,postage,pack,minutes,price_cap}], one query per distinct sale unit,
+        landed for the entire lot. Optional price_cap lowers a unit estimate for competing offers. save_box: query=unique box name, sealed=sealed search query, source=https contents
         URL and items as for collection. Use official contents. Excluded lines earn nothing. Verify supply before buying."""
         from contextlib import closing
         from datetime import UTC, datetime
