@@ -110,8 +110,9 @@ class TestProvenance:
         assert s.final_value_pct == 12.9 and s.verified is True
         assert not hasattr(s, "nonsense")
 
-    def test_unparseable_config_values_fall_back_to_the_default(self):
-        s = schedule_from_config({"final_value_pct": "not-a-number"})
+    @pytest.mark.parametrize("value", ["not-a-number", "NaN", "inf", -0.5])
+    def test_unparseable_config_values_fall_back_to_the_default(self, value):
+        s = schedule_from_config({"final_value_pct": value})
         assert s.final_value_pct == FeeSchedule().final_value_pct
 
     def test_empty_config_is_the_default(self):

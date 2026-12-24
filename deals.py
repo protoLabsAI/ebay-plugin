@@ -1,5 +1,6 @@
 """Authenticated watchlist API and public, data-free view shells."""
 
+import logging
 import math
 import re
 import sqlite3
@@ -88,6 +89,28 @@ def register(registry, monitor):
 
     view = APIRouter()
     api = APIRouter()
+
+    @view.get("/acquisition", response_class=HTMLResponse)
+    def acquisition_page():
+        return Path(__file__).with_name("acquisition.html").read_text(encoding="utf8")
+
+    @api.get("/acquisition")
+    def acquisition_data():
+        from contextlib import closing
+
+        from .acquisition import connect, lookup
+
+        try:
+            with closing(connect(monitor._path())) as db:
+                return lookup(db, monitor.cfg)
+        except (OSError, sqlite3.Error) as exc:
+            # Keep private paths and query details out of both logs and responses.
+            logging.getLogger("protoagent.plugins.ebay").warning(
+                "Box Values storage unavailable (%s, code=%s)",
+                type(exc).__name__,
+                getattr(exc, "sqlite_errorname", None) or getattr(exc, "errno", None),
+            )
+            raise HTTPException(503, "Acquisition storage unavailable.") from None
 
     @view.get("/deals", response_class=HTMLResponse)
     def page():

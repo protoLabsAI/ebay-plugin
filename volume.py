@@ -46,7 +46,7 @@ def _item(url, item):
 
 
 def _price(text):
-    match = re.fullmatch(r"(?:US\s*)?\$([0-9]+(?:,[0-9]{3})*\.\d\d)(?:\s*/ea)?", text or "")
+    match = re.fullmatch(r"(?:US\s*)?\$([0-9]+(?:,[0-9]{3})*\.\d\d)(?:\s*/ea)?(?:\s*or Best Offer)?", text or "")
     return cents(float(match[1].replace(",", "")), positive=True) if match else None
 
 
@@ -93,7 +93,7 @@ class Volume:
             # A failed supplemental storefront must not silence other watches.
             if script == ITEM_JS:
                 self.retry = time.monotonic() + 1800
-            raise ValueError("Could not read the eBay page.") from None
+            raise ValueError("Hidden check unavailable. Verify the eBay browser profile is running.") from None
         if page.get("wall"):
             self.retry = time.monotonic() + 1800
             raise ValueError("eBay browser access interrupted. Volume checks paused for 30 minutes.")

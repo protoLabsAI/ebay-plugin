@@ -109,9 +109,11 @@ has independent low-price alerts. The latest sample can differ from a past alert
 
 - Native Browse still screens up to 200 listings, including asks above the limit.
   Each opted-in watch rotates through up to two item detail requests per check
-  and opens one eligible listing in the configured eBay browser, trying a second
-  candidate if the first listing is unreadable.
-  The browser may become visible. Rechecks of the same item wait at least 15 minutes.
+  and samples one eligible listing, trying a second if the first is unreadable.
+  Both quotes and samples use hidden tabs in the already running eBay profile.
+  They never launch Chrome or navigate a visible tab. This requires a persistent
+  profile with a local DevToolsActivePort file and Chrome support for hidden targets.
+  Rechecks of the same item wait at least 15 minutes.
   Sampling may miss offers. An unavailable browser pauses volume reads for 30 minutes
   while ordinary API checks continue.
 - The browser reads the public listing and, when linked, the first storefront
@@ -227,6 +229,7 @@ or passkey login needs none of this.
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
+| `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
 | `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |
@@ -327,3 +330,15 @@ The money-handling fixtures are **real strings captured from a live eBay results
 imagined ones. That matters: the first draft used `.s-item__shipping` from memory, which
 matches nothing on eBay's current `s-card` layout — it would have silently reported every
 listing as free-shipping and ranked a $10-plus-$15 item above a $20-shipped one.
+
+## Box Values and appraisals
+
+Open **Box Values** on the enabled eBay workspace. Filter by box, faction or model. Expand a release to compare whole-box resale with separate shipments. Enter landed cost per box and available cash for an independent scenario per row. Sorting, filtering and recalculation use local data. Reload cache rereads Merchant's saved evidence.
+
+Ask Merchant to rank Battleforces or send multiple photos with a lot price. The agent identifies items from chat. The `ebay_acquisition` tool handles structured sale units, pricing and the local catalog. Inventory intake is separate and requires a confirmed purchase. No purchase or reservation action exists.
+
+Seven [2026 Warhammer 40,000 Battleforces](https://www.warhammer-community.com/en-gb/articles/rufkxsxw/sunday-preview-new-battleforce-boxes-muster-for-action/) ship with contents only. Add a release from its official contents using `save_box`. A fresh install needs an authenticated US Seller Hub Product Research session for pricing. Ask Merchant to research and screen sold listings, then check weekly matches. Recheck saved matches with `refresh`. New IDs require fresh review. Local samples, chosen IDs and custom boxes reside in the workspace marketplace database. No background browser jobs are added.
+
+The model takes the lower of the median listing average and unit-weighted item price on up to 50 visible monthly rows, capped by a recent matched weekly mean or a lower manual price cap. Sample counts are units in screened listings. Searches can include foreign sellers. Thin means fewer than five sales or three listings. Presale labels, stale results over seven days, over 80% concentration in one listing, overlapping evidence and unsupported rows earn no credit toward the limit. Indicative gross can include thin samples. Treat a partial split as recovery on supported lines alone.
+
+Default scenarios cut price 10%, deduct configured fees with assumed 7% tax on the fee base, seller-paid shipping and packing, labor at $20/hour and 3% reserve, then leave 15% of stressed revenue as target contribution. A sealed box assumes $15 postage, $2 packaging and 12 minutes. Each part defaults to $6 postage, $1 packaging and 10 minutes unless supplied. Opening offers are 80% of the collection limit. Multiples require full coverage, five listings per line, no more than 50% in one listing and five matched weekly sales checked within 48 hours. The count is capped by the slowest component at 10% of sampled monthly volume, matched weekly volume and budget. These are planning assumptions, not availability checks or purchase instructions.

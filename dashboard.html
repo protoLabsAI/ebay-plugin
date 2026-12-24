@@ -49,7 +49,7 @@ summary{cursor:pointer}.watch .meta{margin-top:6px}.price{font-size:17px;font-we
 <label>Max delivered per unit USD<input class="pl-input" type="number" name="max_total" min="0.01" step="0.01" placeholder="No limit"></label>
 </div>
 <label>Also check volume pricing<select class="pl-input" name="bulk_quantity"><option value="">Singles only</option><option value="2">Buy 2</option><option value="3">Buy 3</option><option value="4">Buy 4</option></select></label>
-<p class="meta">Volume checks use the eBay browser to sample listings. Alerts require an exact tier, stock and delivery for the selected quantity.</p>
+<p class="meta">Volume checks use hidden tabs only while the eBay browser is running. Single-item API checks continue independently. Alerts require an exact tier, stock and delivery for the selected quantity.</p>
 <label>Exclude title phrases, separated by commas<input class="pl-input" name="exclude_phrases" maxlength="300" placeholder="Box only, incomplete, parts only"></label>
 <div class="checks"><label><input type="checkbox" name="us_only" checked>Located in the US</label><label><input type="checkbox" name="strict">Strictly below limit</label><label><input type="checkbox" name="all_words">All words in title</label></div>
 <details><summary>Resale and profit filters</summary><div class="fields">

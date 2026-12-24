@@ -199,3 +199,70 @@ def test_quantity_edit_during_check_does_not_set_watch_error(setup):
     s.mon.volume.read = edit
     assert s.mon.check()["skipped"] == [wid]
     assert not s.mon.store().active_error() and not s.mon.dashboard()["alerts"]
+
+
+def test_quote_with_best_offer_label(setup):
+    setup.page["price"] = "US $204.00/eaor Best Offer"
+    quote = setup.tool.invoke(dict(action="quote", item_id="100", bulk_quantity=2))
+    assert json.loads(quote)["volume"]["order_total"] == 381.44
+
+
+def test_closed_profile_never_starts_browser_or_loses_singles(setup, monkeypatch):
+    from ebay_plugin import tools
+
+    calls = []
+    monkeypatch.setattr(tools, "_read_page", lambda *a, **kw: calls.append("visible"))
+    monkeypatch.setattr(tools, "Browser", lambda **kw: SimpleNamespace())
+    build_tools(setup.mon.cfg, monitor=setup.mon)
+    setup.mon.manage("save", query="kit", bulk_quantity=2)
+    check = setup.mon.check()["checks"][0]
+    assert not calls
+    assert check["alert_count"] == 1 and check["volume"]["failed"] == 1
+
+
+@pytest.mark.parametrize("error", [True, False])
+def test_isolated_hidden_target_always_closed(error):
+    from ebay_plugin.background import _read_target
+
+    calls = []
+
+    def send(method, params, session=None):
+        calls.append(method)
+        if method == "Target.createTarget":
+            assert params == dict(url="about:blank", background=True, hidden=True)
+            return {"targetId": "ours"}
+        if method == "Target.attachToTarget":
+            assert params == dict(targetId="ours", flatten=True)
+            return {"sessionId": "reader"}
+        if method == "Target.closeTarget":
+            assert params == {"targetId": "ours"}
+            return {}
+        assert session == "reader"
+        if method == "Page.navigate":
+            if error:
+                raise TimeoutError
+            return {}
+        assert method == "Runtime.evaluate"
+        return {"result": {"value": {"price": "US $204.00"}}}
+
+    if error:
+        with pytest.raises(TimeoutError):
+            _read_target(send, "https://www.ebay.com/itm/100", ITEM_JS, 0)
+    else:
+        assert _read_target(send, "https://www.ebay.com/itm/100", ITEM_JS, 0)["price"] == "US $204.00"
+    assert calls[-1] == "Target.closeTarget"
+
+
+def test_unsupported_browser_cannot_open_visible_tab(tmp_path, monkeypatch):
+    from ebay_plugin.background import read_hidden
+
+    (tmp_path / "DevToolsActivePort").write_text("1234\n/devtools/browser/" + "a" * 36)
+    command = dict(name="createTarget", parameters=[dict(name="background")])
+    protocol = dict(domains=[dict(domain="Target", commands=[command])])
+    monkeypatch.setattr(
+        httpx.Client,
+        "get",
+        lambda *a: httpx.Response(200, json=protocol, request=httpx.Request("GET", "http://localhost")),
+    )
+    with pytest.raises(ValueError, match="hidden"):
+        read_hidden(str(tmp_path), "https://www.ebay.com/itm/100", ITEM_JS)
