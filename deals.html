@@ -16,6 +16,10 @@ function render(offers){
   if(o.photo){const img=document.createElement("img");img.alt="";img.referrerPolicy="no-referrer";img.src=o.photo;b.append(img);}
   amount.textContent=money(o.total)+" delivered · "+o.reason;
   note.textContent=money(o.price)+" + "+money(o.shipping)+" shipping before tax · View on eBay ↗";
+  if(o.quantity){
+    amount.textContent="Buy "+o.quantity+" · "+money(o.total)+" avg. delivered each · "+o.reason;
+    note.textContent=money(o.order_total)+" before tax incl. "+money(o.shipping)+" shipping · "+money(o.price)+" each instead of "+money(o.single_price)+" · View on eBay ↗";
+  }
   body.append(o.title,amount,note);b.append(body);main.append(b);
   b.onclick=()=>post("openLink",{cid:++cid,url:"https://www.ebay.com/itm/"+encodeURIComponent(o.item_id)});
  }

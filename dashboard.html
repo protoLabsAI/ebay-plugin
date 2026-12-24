@@ -46,8 +46,10 @@ summary{cursor:pointer}.watch .meta{margin-top:6px}.price{font-size:17px;font-we
 <label>Keywords<input class="pl-input" name="query" maxlength="100" placeholder="Product or model"></label>
 <label>Seller<input class="pl-input" name="seller" placeholder="Any seller" maxlength="64"></label>
 <label>Condition<select name="condition" class="pl-input"><option value="any">Any condition</option><option value="new">New</option><option value="used">Used</option></select></label>
-<label>Max delivered USD<input class="pl-input" type="number" name="max_total" min="0.01" step="0.01" placeholder="No limit"></label>
+<label>Max delivered per unit USD<input class="pl-input" type="number" name="max_total" min="0.01" step="0.01" placeholder="No limit"></label>
 </div>
+<label>Also check volume pricing<select class="pl-input" name="bulk_quantity"><option value="">Singles only</option><option value="2">Buy 2</option><option value="3">Buy 3</option><option value="4">Buy 4</option></select></label>
+<p class="meta">Volume checks use the eBay browser to sample listings. Alerts require an exact tier, stock and delivery for the selected quantity.</p>
 <label>Exclude title phrases, separated by commas<input class="pl-input" name="exclude_phrases" maxlength="300" placeholder="Box only, incomplete, parts only"></label>
 <div class="checks"><label><input type="checkbox" name="us_only" checked>Located in the US</label><label><input type="checkbox" name="strict">Strictly below limit</label><label><input type="checkbox" name="all_words">All words in title</label></div>
 <details><summary>Resale and profit filters</summary><div class="fields">
@@ -73,6 +75,9 @@ let limit=50, data, kit, busy=false, mode="alerts", booted=false;
 function watch(w) {
   const s=w.snapshot, low=s?.lowest_total, cap=w.max_total;
   const tags=[w.us_only?"US only":"Any location",w.condition==="any"?"Any condition":w.condition,w.seller?"Seller "+w.seller:"",w.all_words?"All title words":"",w.exclude_phrases?"Exclude "+w.exclude_phrases:"",w.discount_pct?w.discount_pct+"% below target":"",w.min_profit?"Min profit "+money(w.min_profit):"",w.resale?"Target "+money(w.resale):""];
+  const v=s?.volume;
+  const bulk='<label class="meta">Volume pricing <select class="pl-input" data-volume="'+Number(w.watch_id)+'">'+[0,2,3,4].map(q=>'<option value="'+q+'" '+((w.bulk_quantity||0)===q?'selected':'')+'>'+(q?'Also check buying '+q:'Singles only')+'</option>').join("")+'</select></label>';
+  const sample=v?'<p class="meta">'+esc('Buy '+v.quantity+' · Sampled '+v.checked+' of '+v.candidates+(v.failed?' · '+v.failed+' unavailable':'')+' · '+v.status+(v.verified?' '+money(v.order_total)+' delivered for '+v.quantity+'.':'')+(v.store_warning?' '+v.store_warning:''))+'</p>':'';
   const label=!cap?"Any price":(w.strict?"Under ":"Up to ")+money(cap);
   const when=w.last_check?"Checked "+stamp(w.last_check.checked_at):"Awaiting first check";
   const button=(a,t)=>'<button class="pl-btn pl-btn--sm" data-id="'+Number(w.watch_id)+'" data-action="'+a+'">'+t+'</button>';
@@ -80,18 +85,21 @@ function watch(w) {
   return '<article class="watch"><div class="bar"><div class="grow"><h3>'+esc(w.query||w.seller)+'</h3><div class="meta">'+esc(tags.filter(Boolean).join(" · "))+'</div></div><div class="actions">'+
     (w.paused?button("resume","Resume"):button("check","Check")+button("pause","Pause"))+button("remove","Remove")+'</div></div>'+
     (cap&&low?'<div class="track" aria-hidden="true"><span style="width:'+low/range*100+'%"></span><b style="left:'+cap/range*100+'%"></b></div>':'')+
-    '<div class="bar"><div><span class="price">'+label+'</span> <small>delivered</small></div><span>'+(low==null?"No verified total":"Lowest "+money(low))+'</span></div>'+
+    '<div class="bar"><div><span class="price">'+label+'</span> <small>delivered per unit</small></div><span>'+(low==null?"No verified total":"Lowest "+money(low))+'</span></div>'+
     '<div class="meta">'+esc([w.paused?"Paused":"",when,w.next_check?"Next ~"+stamp(w.next_check*1000):"",s?s.matches.length+" matches":"",s?.page.partial?"First 200 only":"",s?.reference?"Basis "+money(s.reference.amount)+" · "+s.reference.source:""].filter(Boolean).join(" · "))+'</div>'+
+    bulk+sample+
     (w.error?'<p class="bad">'+esc(w.error)+' Last successful data shown if available.</p>':'')+
     (s?.needs_reference?'<p class="bad">Waiting for a resale estimate or matching sold history. Price alerts are on hold.</p>':'')+'</article>';
 }
 function card(o){
   const link="https://www.ebay.com/itm/"+encodeURIComponent(o.item_id);
+  const cost=o.quantity?'<div><span class="price">'+money(o.total)+'</span> avg. delivered each<div class="meta">Buy '+Number(o.quantity)+' · '+money(o.order_total)+' delivered<br>'+money(o.price)+' each instead of '+money(o.single_price)+' · '+money(o.shipping)+' total shipping<br>Save '+money(o.item_savings)+' on items ('+Number(o.volume_pct)+'%)</div></div>':
+    '<div><span class="price">'+money(o.total)+'</span> delivered <div class="meta">'+money(o.price)+' + '+money(o.shipping)+' shipping</div></div>';
   const compare=o.reference?'<p>'+Math.abs(o.discount_pct)+(o.discount_pct<0?'% above ':'% below ')+money(o.reference.amount)+' · '+esc(o.reference.source)+(o.reference.count?" · "+Number(o.reference.count)+" sales on "+stamp(o.reference.observed_at):"")+'</p>':"";
-  const profit=o.profit==null?"":'<p>Est. profit '+money(o.profit)+'<br><small>Less '+money(o.fees)+' estimated fees and '+money(o.postage)+' postage. Before tax and other costs.</small></p>';
+  const profit=o.profit==null?"":'<p>Est. profit per unit '+money(o.profit)+'<br><small>Less '+money(o.fees)+' estimated fees and '+money(o.postage)+' postage. Before tax and other costs.</small></p>';
   return '<article class="offer"><div class="bar"><span class="tag">'+esc((o.unread?"● ":"")+(o.reason||"Match"))+'</span><small>'+esc(stamp(o.seen_at))+'</small></div>'+
     (o.photo?'<img alt="" loading="lazy" referrerpolicy="no-referrer" src="'+esc(o.photo)+'">':'')+'<h3>'+esc(o.title)+'</h3>'+
-    '<div><span class="price">'+money(o.total)+'</span> delivered '+(o.previous_low?'<s>'+money(o.previous_low)+'</s>':"")+'<div class="meta">'+money(o.price)+' + '+money(o.shipping)+' shipping</div></div>'+
+    cost+(o.previous_low?'<small>Previous low '+money(o.previous_low)+' per unit</small>':'')+
     '<small>'+esc([o.condition,o.country,o.seller_name].filter(Boolean).join(" · "))+'</small>'+compare+profit+
     '<a class="pl-btn pl-btn--sm" href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">View on eBay ↗</a></article>';
 }
@@ -118,7 +126,7 @@ async function request(body){
 async function update(body){
   if(busy)return;
   busy=true;
-  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  document.querySelectorAll("button,[data-volume]").forEach(b=>b.disabled=true);
   let error="";
   if(body){$("message").textContent=body.action==="check"?"Checking eBay…":"Saving…";$("error").textContent="";}
   try{
@@ -130,18 +138,22 @@ async function update(body){
   }catch(e){error=e.message;$("message").textContent="";}
   try{data=await request();render();}catch(e){error=error||e.message;}
   if(error)$(body?.action==="save"?"error":"message").textContent=error;
-  busy=false;document.querySelectorAll("button").forEach(b=>b.disabled=false);
+  busy=false;document.querySelectorAll("button,[data-volume]").forEach(b=>b.disabled=false);
 }
 $("add").onclick=()=>{$("new").hidden=false;$("new").elements.query.focus();};
 $("cancel").onclick=()=>{$("new").hidden=true;};
 $("new").onsubmit=e=>{
   e.preventDefault();
   const body={action:"save"};
-  for(const el of e.target.elements)if(el.name&&el.value!=="")body[el.name]=el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value;
+  for(const el of e.target.elements)if(el.name&&el.value!=="")body[el.name]=el.name==="bulk_quantity"?Number(el.value):el.type==="number"?el.valueAsNumber:el.type==="checkbox"?el.checked:el.value;
   update(body);
 };
 $("cards").onclick=e=>{if(e.target.id==="more"){limit+=50;render();}};
 $("check").onclick=()=>update({action:"check"});
+$("list").onchange=e=>{
+  const el=e.target;
+  if(el.dataset.volume)update({action:"volume",watch_id:Number(el.dataset.volume),bulk_quantity:Number(el.value)});
+};
 $("list").onclick=e=>{
   const b=e.target.closest("[data-action]");if(!b)return;
   if(b.dataset.action==="remove"&&!b.dataset.confirmed){

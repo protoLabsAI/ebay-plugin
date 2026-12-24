@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -15,6 +16,13 @@ CREATE TABLE IF NOT EXISTS deal_watches (
     key TEXT UNIQUE NOT NULL,
     search TEXT NOT NULL,
     paused INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS deal_volume_samples (
+    watch_id INTEGER REFERENCES deal_watches(id) ON DELETE CASCADE,
+    item TEXT, touched REAL NOT NULL, PRIMARY KEY(watch_id,item)
+);
+CREATE TABLE IF NOT EXISTS deal_volume_sellers (
+    seller TEXT PRIMARY KEY, checked REAL, observed REAL, hints TEXT
 );
 CREATE TABLE IF NOT EXISTS deal_checks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -69,6 +77,10 @@ def schedule(cfg, plugin_id, active):
     }
 
 
+class WatchChanged(ValueError):
+    """A concurrent operator change invalidated an in-flight observation."""
+
+
 class Watches:
     def __init__(self, path):
         self.path = Path(path).expanduser()
@@ -116,6 +128,83 @@ class Watches:
                 raise ValueError("At most 20 saved searches. Remove an old one first.")
             return db.execute("INSERT INTO deal_watches(key,search) VALUES (?,?)", (key, json.dumps(search))).lastrowid
 
+    def set_volume(self, watch_id, qty):
+        from .volume import quantity
+
+        if qty != 0:
+            quantity(qty)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT search FROM deal_watches WHERE id=?", (watch_id,)).fetchone()
+            if not row:
+                raise ValueError("Unknown watch_id.")
+            spec = json.loads(row[0])
+            if spec.get("bulk_quantity", 0) == qty:
+                return
+            if qty:
+                spec["bulk_quantity"] = qty
+            else:
+                spec.pop("bulk_quantity", None)
+            # Volume is an optional extension of the same single watch. Preserve
+            # its identity, enabled state and price history when toggling.
+            db.execute("UPDATE deal_watches SET search=? WHERE id=?", (json.dumps(spec), watch_id))
+            db.execute("DELETE FROM deal_volume_samples WHERE watch_id=?", (watch_id,))
+            db.execute("UPDATE deal_state SET snapshot=NULL,attempted=0 WHERE watch_id=?", (watch_id,))
+
+    def store_due(self, seller):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT checked FROM deal_volume_sellers WHERE seller=?", (seller,)).fetchone()
+            return not row or (row[0] or 0) < time.time() - 86400
+
+    def remember(self, seller, hints):
+        now = time.time()
+        with closing(self.connect()) as db, db:
+            db.execute(
+                "DELETE FROM deal_volume_sellers WHERE max(ifnull(checked,0),ifnull(observed,0))<?", (now - 30 * 86400,)
+            )
+            if hints is None:
+                db.execute(
+                    """INSERT INTO deal_volume_sellers(seller,observed) VALUES(?,?)
+                    ON CONFLICT(seller) DO UPDATE SET observed=excluded.observed""",
+                    (seller, now),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO deal_volume_sellers VALUES(?,?,?,?)
+                    ON CONFLICT(seller) DO UPDATE SET checked=excluded.checked,hints=excluded.hints,
+                    observed=coalesce(excluded.observed,observed)""",
+                    (seller, now, now if hints else None, json.dumps(list(hints))),
+                )
+
+    def sampled(self, wid, item):
+        with closing(self.connect()) as db, db:
+            db.execute("DELETE FROM deal_volume_samples WHERE touched<?", (time.time() - 86400,))
+            if not db.execute(
+                "INSERT OR REPLACE INTO deal_volume_samples SELECT id,?,? FROM deal_watches WHERE id=? AND NOT paused",
+                (item, time.time(), wid),
+            ).rowcount:
+                raise WatchChanged("Watch paused or removed during the check.")
+
+    def candidates(self, wid, offers):
+        now = time.time()
+        with closing(self.connect()) as db:
+            recent = dict(db.execute("SELECT item,touched FROM deal_volume_samples WHERE watch_id=?", (wid,)))
+            known = {
+                r["seller"]: set(json.loads(r["hints"] or "[]"))
+                for r in db.execute("SELECT * FROM deal_volume_sellers WHERE observed>?", (now - 30 * 86400,))
+            }
+
+        def priority(o):
+            seller = o["seller_name"].casefold()
+            return (
+                recent.get(o["item_id"], 0),
+                o["item_id"] not in known.get(seller, ()),
+                seller not in known,
+                o["total"],
+            )
+
+        return sorted([o for o in offers if recent.get(o["item_id"], 0) < now - 900], key=priority)[:2]
+
     def change(self, watch_id, action):
         with closing(self.connect()) as db, db:
             if action == "remove":
@@ -139,14 +228,24 @@ class Watches:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM deal_watches WHERE id=? AND NOT paused", (watch_id,)).fetchone():
-                raise ValueError("Watch paused or removed during the check.")
+                raise WatchChanged("Watch paused or removed during the check.")
+            if native:
+                current = json.loads(
+                    db.execute("SELECT search FROM deal_watches WHERE id=?", (watch_id,)).fetchone()[0]
+                )
+                if current.get("bulk_quantity") != result.get("bulk_quantity"):
+                    raise WatchChanged("Volume quantity changed during the check.")
+
+            def offer_key(o):
+                return o["item_id"] + (f"/{o['quantity']}" if o.get("quantity") else "")
+
             prior = {}
             for row in db.execute(
                 "SELECT matches FROM deal_checks WHERE watch_id=? AND source=?", (watch_id, result["source"])
             ):
                 for key, total in json.loads(row["matches"]).items():
                     prior[key] = min(total, prior.get(key, total))
-            matched = {offer["item_id"]: offer["total"] for offer in result["matches"]}
+            matched = {offer_key(offer): offer["total"] for offer in result["matches"]}
             db.execute(
                 "INSERT INTO deal_checks(watch_id,checked_at,source,lowest,matches) VALUES (?,?,?,?,?)",
                 (watch_id, result["checked_at"], result["source"], result["lowest_total"], json.dumps(matched)),
@@ -157,7 +256,7 @@ class Watches:
             )
             alerts = []
             for offer in result["matches"]:
-                item = offer["item_id"]
+                item = offer_key(offer)
                 previous = prior.get(item)
                 if native:
                     row = db.execute(

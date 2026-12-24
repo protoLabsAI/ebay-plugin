@@ -151,3 +151,24 @@ class Browse:
         if not isinstance(total, int) or total < len(rows) or (total and not rows):
             raise BrowseError("Incomplete response from eBay Browse.")
         return rows, total
+
+    def quantity_detail(self, item, quantity):
+        """Shipping estimates only. Never infer a volume price from this response."""
+        if not re.fullmatch(r"[0-9]{1,18}", item) or quantity not in (2, 3, 4):
+            raise ValueError("Supply a numeric eBay item ID and a quantity of 2, 3 or 4.")
+        headers = {"X-EBAY-C-MARKETPLACE-ID": "EBAY_US"}
+        if self._zip:
+            headers["X-EBAY-C-ENDUSERCTX"] = "contextualLocation=" + quote("country=US,zip=" + self._zip, safe="")
+        try:
+            with httpx.Client(base_url=_API, timeout=10, follow_redirects=False) as client:
+                headers["Authorization"] = "Bearer " + self.access_token(client)
+                response = client.get(
+                    "/buy/browse/v1/item/get_item_by_legacy_id",
+                    params={"legacy_item_id": item, "quantity_for_shipping_estimate": quantity},
+                    headers=headers,
+                )
+                if response.status_code == 404:
+                    return {}
+                return _payload(response)
+        except httpx.HTTPError:
+            raise BrowseError("Could not check quantity shipping on eBay.") from None
