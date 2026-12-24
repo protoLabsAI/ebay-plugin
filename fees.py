@@ -21,6 +21,7 @@ Two subtleties that make naive calculators wrong, both modelled here:
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field, replace
+from math import isfinite
 
 #: Shipped defaults for a US seller without a store subscription, from public 2026 fee
 #: summaries — NOT from eBay's own fee page, which is why ``verified_on`` is blank and every
@@ -76,8 +77,12 @@ def schedule_from_config(cfg: dict | None) -> FeeSchedule:
     for k, v in list(updates.items()):
         if k not in ("source", "verified_on"):
             try:
-                updates[k] = float(v)
-            except (TypeError, ValueError):
+                amount = float(v)
+                if not isfinite(amount) or amount < 0:
+                    del updates[k]
+                    continue
+                updates[k] = amount
+            except (TypeError, ValueError, OverflowError):
                 del updates[k]
     return replace(base, **updates)
 
