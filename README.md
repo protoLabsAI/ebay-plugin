@@ -216,6 +216,42 @@ or passkey login needs none of this.
 > every other plugin's browser. Two instances that need *different* profiles need different
 > `session` names too — one session reconciles to whichever instance opened it last.
 
+## Settings
+
+Fields marked **Settings** are in Settings → Plugins → eBay Merchant. The rest go under `ebay:`
+in your agent's `config/langgraph-config.yaml`. The three credentials are stored as secrets.
+
+| Key | Default | Where | What it does |
+|---|---|---|---|
+| `client_id` | blank | Settings (secret) | Your eBay production App ID. Needed with the Cert ID for Browse searches, refresh tokens and account-deletion checks. |
+| `client_secret` | blank | Settings (secret) | Your eBay production Cert ID. |
+| `seller_token` | blank | Settings (secret) | An eBay user token for your seller account. Used to read your sales and to submit drafts. |
+| `seller_refresh` | `false` | Settings | Turn on if `seller_token` is a refresh token. |
+| `seller_sync` | `false` | Settings | Read your listings, orders and earnings every 30 minutes while the agent runs. |
+| `deletion_auto_review` | `false` | Settings | Let the separate local screening job clear verified account-deletion notices that match nothing. See [account deletion](account-deletion/README.md). |
+| `use_browse` | `false` | Settings | Search deals and watches through eBay's Browse API instead of the browser. |
+| `delivery_zip` | blank | Settings | Your US ZIP, for better shipping estimates from the Browse API. |
+| `sourcing_minutes` | `0` | Settings | How often to check saved watches, 5 to 1440 minutes. `0` turns this off. Needs `use_browse` and `www.ebay.com`. |
+| `deal_notifications` | `false` | Settings | Show a macOS notification for new matches and price drops. |
+| `watch_cron` | blank | Settings | A five-field schedule for agent turns that check watches. It runs only when native checks are off. Blank means you check by hand. |
+| `watch_timezone` | blank | Settings | Timezone for the watch schedule and seller report dates, such as `America/Los_Angeles`. Blank means UTC. |
+| `profile` | blank | Settings | Folder for the browser profile that keeps you signed in. Set this before looking up sold prices. |
+| `binary` | `agent-browser` | YAML | The `agent-browser` command, or a full path to it. |
+| `session` | `ebay` | YAML | Name of the browser session. Give agents with different profiles different names. |
+| `headed` | `true` | YAML | Show the browser window. eBay refuses headless browsers, so leave this on. |
+| `stealth` | `false` | YAML | Hide Chrome's automation flag. Only needed to sign in to eBay through Google. |
+| `domain` | `www.ebay.com` | YAML | Which eBay site the browser searches. |
+| `amazon_domain` | `www.amazon.com` | YAML | Which Amazon site the browser searches. |
+| `history_db` | blank | YAML | File for the local price history. Blank uses this agent's own data folder. |
+| `timeout_s` | `60` | YAML | Longest a single browser command may take, in seconds. |
+| `nav_timeout_s` | `35` | YAML | Longest a page load may take, in seconds. It is retried once. |
+| `cache_ttl_min` | `360` | YAML | Reuse a finished search for this many minutes. `0` turns the cache off. |
+| `unreachable_cooldown_min` | `10` | YAML | After eBay times out twice in a row, stop trying for this many minutes. `0` turns the pause off. |
+| `min_interval_s` | `1.5` | YAML | Shortest gap between page loads, in seconds. |
+| `max_results` | `60` | YAML | Most listings one search call may return. |
+
+Seller reports, drafts and the Browse API cover US eBay only.
+
 ## Tools
 
 | tool | what it's for |
