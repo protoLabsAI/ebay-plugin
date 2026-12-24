@@ -15,7 +15,7 @@ ITEM_JS = r"""(()=>{
  const tiers=[...document.querySelectorAll(".x-volume-pricing__pill > *")]
    .filter(b=>!b.disabled && b.getAttribute("aria-disabled")!=="true")
    .map(b=>b.innerText.trim().slice(0,150)).slice(0,6);
- return {url:location.href,wall:/verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",canonical:one("link[rel=canonical]")?.href,
+ return {url:location.href,wall:!price && /verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",canonical:one("link[rel=canonical]")?.href,
     store:one(".x-sellercard-atf a[href*='/str/']")?.pathname,
     price:price?.innerText?.trim(),qty:one(".x-quantity")?.innerText?.slice(0,120),tiers};
 })()"""
@@ -28,7 +28,7 @@ STORE_JS = r"""(()=>{
    const ad=card.innerText.match(/Save up to (\d{1,2})% when you buy more/i);
    if(id && ad)offers[id]=Number(ad[1]);
  }
- return {url:location.href,wall:/verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",offers,loaded:cards.length>0};
+ return {url:location.href,wall:!cards.length && /verify your identity|security measure|checking your browser|captcha|error page|sign in to your account/i.test(document.title) || location.hostname==="signin.ebay.com",offers,loaded:cards.length>0};
 })()"""
 
 
