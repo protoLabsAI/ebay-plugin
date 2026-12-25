@@ -59,3 +59,33 @@ def test_eps_public_image_parameter_and_resource_id(upload, monkeypatch, query):
     assert result["image_ids"] == {"a" * 32: "demo-123"}
     assert result["photo_urls"] == ([] if "token" in query else [url])
     assert "private" not in str(result)
+
+
+def test_draft_check_uses_only_fixed_folder_and_stored_values(monkeypatch):
+    from ebay_plugin import background
+
+    def read(profile, url, script, delay):
+        assert url == "https://www.ebay.com/sh/lst/drafts"
+        assert '["SKU", "Box \\"A\\""]' in script
+        assert ".click(" not in script
+        return {"loaded": True, "matches": 0}
+
+    monkeypatch.setattr(background, "_connect", read)
+    assert background.locate_draft("profile", "SKU", 'Box "A"')["matches"] == 0
+
+
+@pytest.mark.parametrize("response", [None, {}, {"imageUrl": "https://example.com/photo.jpg"}, "non-json"])
+def test_upload_handles_uncertain_responses_without_leaking_data(upload, monkeypatch, response):
+    client = httpx.Client
+
+    def respond(req):
+        if response is None:
+            raise httpx.ReadTimeout("private transport error")
+        if isinstance(response, str):
+            return httpx.Response(201, text=response)
+        return httpx.Response(201, json=response)
+
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(respond), **kw))
+    answer = upload(["a" * 32])
+    assert not answer["ok"] and not answer["photo_urls"]
+    assert not any(s in str(answer) for s in ("example.com", "private", "non-json"))

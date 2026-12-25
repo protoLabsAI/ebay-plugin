@@ -279,7 +279,8 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_listing_research` | US Seller Hub sales and separate Browse offers with category and condition IDs when available. |
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
-| `ebay_seller_draft` | Submit, check or export the unpublished draft. |
+| `ebay_upload_photos` | Host selected direct item photos on eBay for use in new drafts. |
+| `ebay_seller_draft` | Submit, check or export the unpublished draft. Use locate for a read-only title and SKU check on the first page of Seller Hub drafts in an already running profile. |
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |

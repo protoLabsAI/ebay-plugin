@@ -78,6 +78,44 @@ def read_hidden(profile, url, script, delay=1.5):
             raise ValueError("Expected US Seller Hub sold research.")
     elif not re.fullmatch(r"https://www\.ebay\.com/(?:itm/[0-9]{1,18}|str/[a-zA-Z0-9_-]{1,100}\?_pgn=1)", url):
         raise ValueError("Expected a US listing or storefront.")
+    return _connect(profile, url, script, delay)
+
+
+def locate_draft(profile, sku, title):
+    """Read only the match count and editor reference for a single submitted draft."""
+    if not sku or not title:
+        raise ValueError("A draft needs both a SKU and title to match in Seller Hub.")
+    script = r"""(() => {
+        if (location.pathname !== '/sh/lst/drafts') return {gate:true};
+        const rows = [...document.querySelectorAll('tr, [role="row"]')];
+        const norm = s => s.replace(/\s+/g,' ').trim();
+        const [sku, title] = INPUT;
+        const contains = (row,s) => norm(row.innerText).includes(norm(s));
+        const named = rows.filter(r => contains(r,title));
+        const matches = named.filter(r => contains(r,sku));
+        const info = {loaded:!!rows.length, titleMatches:named.length, matches:matches.length};
+        if (matches.length === 1) {
+            const row = matches[0];
+            info.hasPhoto = !!row.querySelector('img[src*=".ebayimg.com/images/"]');
+            for (const link of row.querySelectorAll('a[href]')) {
+                const url = new URL(link.href);
+                if (url.origin !== location.origin) continue;
+                const id = url.searchParams.get('draftId');
+                if (/^[0-9]{5,22}$/.test(id)) info.draftId = id;
+            }
+        }
+        return info;
+    })()""".replace("INPUT", json.dumps([sku, title]))
+    try:
+        result = _connect(profile, "https://www.ebay.com/sh/lst/drafts", script, 3)
+    except Exception:
+        raise ValueError("Hidden draft check unavailable. Check the running signed-in eBay profile.") from None
+    if not result.get("loaded"):
+        raise ValueError("Could not verify the Seller Hub drafts table. Check sign-in and drafts manually.")
+    return result
+
+
+def _connect(profile, url, script, delay):
     port, path = _endpoint(profile)
     from websockets.sync.client import connect
 
