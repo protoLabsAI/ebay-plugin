@@ -313,3 +313,127 @@ def test_locate_requires_a_submission_and_uses_saved_sku_and_title(monkeypatch, 
     result = call("seller_draft", draft_id=draft_id, action="locate")
     assert result["folder_check"]["matches"] == 1 and result["published"] is False
     assert checks == [("test-profile", _DRAFT["sku"], _DRAFT["title"])]
+
+
+@pytest.mark.parametrize("feed,created", [("FX_LISTING", True), ("FX_DRAFT", False), ("FX_DRAFT", True)])
+def test_policy_actions_require_confirmed_draft_and_verify_by_reopening(api, monkeypatch, feed, created):
+    from ebay_plugin import background, draft_policies
+
+    def respond(request):
+        path = request.url.path
+        if path.endswith("/task"):
+            return httpx.Response(202, headers={"location": "/sell/feed/v1/task/one"})
+        if path.endswith("/upload_file"):
+            return httpx.Response(200)
+        assert path.endswith("/task/one") and request.method == "GET"
+        return httpx.Response(
+            200,
+            json=dict(
+                feedType=feed,
+                taskId="one",
+                status="COMPLETED" if created else "QUEUED",
+                uploadSummary={"successCount": int(created)},
+            ),
+        )
+
+    api(respond)
+    calls = []
+
+    def locate(profile, sku, title):
+        assert (profile, sku, title) == ("profile", _DRAFT["sku"], _DRAFT["title"])
+        return {"matches": 1, "draftId": "123456"}
+
+    def editor(profile, ref, sku, title, shipping, returns, apply, postal, place, packed):
+        assert (ref, shipping, returns) == ("123456", "Ground", "No returns")
+        calls.append(apply)
+        if apply:
+            return {"attempted": True}
+        return {"shipping_match": True, "return_match": True}
+
+    monkeypatch.setattr(background, "locate_draft", locate)
+    monkeypatch.setattr(draft_policies, "check", editor)
+    call = _build(
+        dict(
+            seller_token="private", profile="profile", draft_shipping_policy="Ground", draft_return_policy="No returns"
+        )
+    )
+    draft_id = call("prepare_listing", **_DRAFT)["draft_id"]
+
+    def run(action):
+        return call("seller_draft", draft_id=draft_id, action=action)
+
+    assert not run("apply_policies")["ok"]
+    assert run("submit")["state"] == "submitted"
+    status = run("status")
+    assert not calls
+    result = run("apply_policies")
+    if not created or feed != "FX_DRAFT":
+        assert not calls and not result["ok"]
+        return
+    assert "apply_policies" in status["next_step"]
+    assert result["ok"] and result["policies_verified"] and not result["published"]
+    assert calls == [True, False]
+    assert run("verify_policies")["policies_verified"] and calls == [True, False, False]
+
+
+@pytest.mark.parametrize("failure", ["missing", "duplicate", "conflict", "unsaved", "timeout", "partial"])
+def test_policy_failure_never_reports_verified(monkeypatch, failure):
+    from ebay_plugin import background, draft_policies
+
+    cfg = {"profile": "profile", "draft_shipping_policy": "Ground", "draft_return_policy": "No returns"}
+    if failure == "partial":
+        del cfg["draft_return_policy"]
+    match = {"matches": 2 if failure == "duplicate" else 1, "draftId": None if failure == "missing" else "123456"}
+    monkeypatch.setattr(background, "locate_draft", lambda *a: match)
+    calls = []
+
+    def editor(*args):
+        calls.append(args[6])
+        if failure == "timeout":
+            raise TimeoutError("private error")
+        if failure == "conflict":
+            return {"error": "Conflict", "conflict": True}
+        return {"shipping_match": True, "return_match": args[6]}
+
+    monkeypatch.setattr(draft_policies, "check", editor)
+    result = draft_policies.reconcile(cfg, "sku", "title", True)
+    assert "error" in result and not result.get("policies_verified") and "private" not in str(result)
+    if failure in ("partial", "missing", "duplicate"):
+        assert calls == []
+    elif failure == "unsaved":
+        assert calls == [True, False]
+    else:
+        assert calls == [True]
+
+
+@pytest.mark.parametrize("weight, dims", [(1, None), (0, [1, 2, 3]), (4, [1, 2]), (4, [1, 2, 0]), (-2, [1, 2, 3])])
+def test_package_needs_measured_pair(weight, dims):
+    result = _build()("seller_draft", draft_id=1, action="apply_policies", packed_oz=weight, package_inches=dims)
+    assert not result["ok"] and "packed_oz" in result["error"]
+
+
+@pytest.mark.parametrize("postal,package_ok", [(True, True), (False, True), (True, False)])
+def test_reopened_draft_must_match_origin_and_package(monkeypatch, postal, package_ok):
+    from ebay_plugin import background, draft_policies
+
+    monkeypatch.setattr(background, "locate_draft", lambda *a: {"matches": 1, "draftId": "123456"})
+    calls = []
+
+    def editor(*args):
+        calls.append(args[6])
+        assert args[7:] == ("02111", "Boston, MA", [2, 4, 15, 8, 4])
+        return dict(shipping_match=True, return_match=True, ship_from_verified=postal, package_verified=package_ok)
+
+    monkeypatch.setattr(draft_policies, "check", editor)
+    cfg = dict(
+        draft_shipping_policy="Ground",
+        draft_return_policy="No returns",
+        draft_ship_from_zip="02111",
+        draft_ship_from_city="Boston, MA",
+    )
+    result = draft_policies.reconcile(cfg, "SKU", "title", False, draft_policies.package(36, [15, 8, 4]))
+    assert calls == [False] and result["policies_verified"]
+    if postal and package_ok:
+        assert result["packed_oz"] == 36 and result["package_inches"] == [15, 8, 4]
+    else:
+        assert result["error"] and "packed_oz" not in result

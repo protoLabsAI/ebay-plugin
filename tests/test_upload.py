@@ -89,3 +89,140 @@ def test_upload_handles_uncertain_responses_without_leaking_data(upload, monkeyp
     answer = upload(["a" * 32])
     assert not answer["ok"] and not answer["photo_urls"]
     assert not any(s in str(answer) for s in ("example.com", "private", "non-json"))
+
+
+def test_draft_edit_focus_only_on_new_hidden_target(monkeypatch):
+    from ebay_plugin import background
+
+    calls = []
+
+    def send(method, params, session=None):
+        calls.append(method)
+        if method == "Target.createTarget":
+            assert params == dict(url="about:blank", background=True, hidden=True)
+            return {"targetId": "isolated"}
+        if method == "Target.attachToTarget":
+            assert params["targetId"] == "isolated"
+            return {"sessionId": "hidden"}
+        if method == "Target.closeTarget":
+            assert params == {"targetId": "isolated"}
+            return {}
+        assert session == "hidden"
+        if method == "Emulation.setFocusEmulationEnabled":
+            assert params == {"enabled": True}
+            return {}
+        if method == "Page.navigate":
+            return {}
+        assert method == "Runtime.evaluate" and params["awaitPromise"]
+        assert "https://www.ebay.com" in params["expression"]
+        assert "&& document.hasFocus()" in params["expression"]
+        return {"result": {"value": {"attempted": True}}}
+
+    monkeypatch.setattr(background.time, "sleep", lambda t: None)
+    assert background._read_target(
+        send, "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456", "true", 0, draft_edit=True
+    )["attempted"]
+    assert calls[-1] == "Target.closeTarget" and calls.count("Runtime.evaluate") == 1
+
+
+def test_editor_limits_navigation_and_serializes_text(monkeypatch):
+    from ebay_plugin import background, draft_policies
+
+    def connect(profile, url, script, delay, *, draft_edit):
+        assert url == "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456"
+        assert 'u.searchParams.get("mode") === "AddItem"' in script
+        assert "save?.type !== 'button'" in script and "Save for later" in script
+        assert 'A \\"box\\"' in script
+        assert not draft_edit
+        return {"shipping_match": False}
+
+    monkeypatch.setattr(background, "_connect", connect)
+    for invalid in ["", "123456&mode=ReviseItem", "123456/path", "１２３４５６"]:
+        with pytest.raises(ValueError):
+            draft_policies.check("profile", invalid, "sku", "title", "Ground", "None", True)
+    assert not draft_policies.check("profile", "123456", "sku", 'A "box"', "Ground", "None", False)["shipping_match"]
+
+
+def test_folder_script_matches_exact_cells_and_one_trusted_draft_link(monkeypatch):
+    import shutil
+    import subprocess
+
+    from ebay_plugin import background
+
+    node = shutil.which("node")
+    if not node:
+        import os
+
+        if os.getenv("CI"):
+            pytest.fail("Node.js is required to exercise the draft folder fixture in CI")
+        pytest.skip("Folder script fixture needs Node.js")
+
+    def run(profile, url, script, delay):
+        fixture = """
+        const assert = require('node:assert/strict');
+        const location = new URL('https://www.ebay.com/sh/lst/drafts');
+        let rows = [];
+        const document = { querySelectorAll: () => rows };
+        const inspect = () => SCRIPT;
+        const row = (sku, title, links) => ({
+            querySelector: s => ({
+                'td.shui-dt-column__title': {innerText:title},
+                'td.shui-dt-column__listingSKU': {innerText:sku}
+            })[s],
+            querySelectorAll: s => s === 'img' ? [{src:'https://i.ebayimg.com/00/s/photo.jpg'}] :
+                links.map(link => ({href:new URL(link,location).href}))
+        });
+        const legacy='/sl/list?mode=AddItem&draft_id=123456';
+        const modern='/lstng?draftId=123456&mode=AddItem';
+        rows=[row('SKU2','Box A',[legacy]),row('SKU','Box AA',[modern])];
+        assert.equal(inspect().matches,0);
+        rows.push(row('SKU',' Box   A ',[legacy,modern]));
+        assert.deepEqual(inspect(),{loaded:true,titleMatches:2,matches:1,hasPhoto:true,draftId:'123456'});
+        rows.push(row('SKU','Box A',[modern]));
+        assert.equal(inspect().matches,2);
+        assert.equal(inspect().draftId,undefined);
+        for (const links of [[legacy],[modern]]) {
+            rows=[row('SKU','Box A',links)];
+            assert.equal(inspect().draftId,'123456');
+        }
+        for (const links of [[legacy,modern.replace('123456','222222')],['https://example.org'+legacy],
+                            [modern.replace('AddItem','ReviseItem')],[legacy+'invalid']]) {
+            rows=[row('SKU','Box A',links)];
+            assert.equal(inspect().draftId,undefined);
+        }
+        console.log(JSON.stringify(inspect()));
+        """.replace("SCRIPT", script)
+        return json.loads(subprocess.check_output([node, "-e", fixture], text=True, timeout=10))
+
+    monkeypatch.setattr(background, "_connect", run)
+    assert background.locate_draft("profile", "SKU", "Box A")["matches"] == 1
+
+
+@pytest.mark.parametrize("edit", [True, False])
+def test_hidden_script_exception_retries_only_for_reads(monkeypatch, edit):
+    from ebay_plugin import background
+
+    evaluations = []
+
+    def send(method, params, session=None):
+        if method == "Target.createTarget":
+            return {"targetId": "hidden"}
+        if method == "Target.attachToTarget":
+            return {"sessionId": "hidden"}
+        if method == "Runtime.evaluate":
+            evaluations.append(method)
+            if len(evaluations) == 1:
+                return {"exceptionDetails": {}, "result": {}}
+            return {"result": {"value": {"loaded": True}}}
+        return {}
+
+    monkeypatch.setattr(background.time, "sleep", lambda t: None)
+    if edit:
+        with pytest.raises(ValueError, match="evaluation failed"):
+            background._read_target(
+                send, "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456", "true", 0, draft_edit=True
+            )
+        assert len(evaluations) == 1
+    else:
+        assert background._read_target(send, "https://www.ebay.com/itm/123456", "true", 0)["loaded"]
+        assert len(evaluations) == 2

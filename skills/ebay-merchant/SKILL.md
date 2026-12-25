@@ -72,7 +72,17 @@ account. A seller can have active listings without a paid eBay Store subscriptio
    link the resulting CSV for Seller Hub Reports → Uploads. Keep manual and direct upload
    separate. Use status with the same ID after submission. Only draft_created=true
    confirms a draft. On error give the task ID and check Reports before doing anything else.
-   Tell the operator to finish photos, item specifics, shipping and returns in Seller Hub.
+   When status directs you to apply_policies, call it on that same draft_id before
+   reporting back. It fills blank shipping and return policies from configured names.
+   It also fills the configured ship-from origin. For supplied package measurements,
+   pass total whole ounces as packed_oz and [length, width, height] in whole inches
+   as package_inches together on apply_policies or verify_policies. Reuse this draft_id
+   if measurements arrive later. Never reuse measurements across items. Check
+   ship_from_verified and package_verified separately when requested.
+   For a check only, use verify_policies. Report both names only if policies_verified=true.
+   On failure, tell the operator which fields need review. Never recreate a draft to fix
+   fields. Ask for missing packed weight and outer dimensions without guessing them.
+   Review photos, payment and item specifics separately in Seller Hub.
 5. A draft is still unlisted. Record a live URL only after the operator publishes and
    provides it. Use Inventory's existing draft flow or `inventory_listing` once.
 

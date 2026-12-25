@@ -1,6 +1,6 @@
 id: ebay
 name: eBay Merchant
-version: 0.11.0
+version: 0.12.0
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
@@ -17,6 +17,10 @@ config:
   seller_token: ""
   seller_refresh: false
   seller_sync: false
+  draft_shipping_policy: ""
+  draft_return_policy: ""
+  draft_ship_from_zip: ""
+  draft_ship_from_city: ""
   deletion_auto_review: false
   use_browse: false
   delivery_zip: ""
@@ -81,6 +85,10 @@ settings:
   - { key: seller_token, label: "Seller OAuth token", type: secret, description: "Production user token for your seller account. Drafts require sell.inventory. Finances requires separate consent." }
   - { key: seller_refresh, label: "Use seller refresh token", type: bool, description: "Enable if the seller token is a refresh token. Requires the matching App ID and Cert ID." }
   - { key: deletion_auto_review, label: "Screen verified account deletions", type: bool, description: "Allow the separately scheduled local screening job to clear verified nonmatches. Review possible matches and stalled notices. See the account deletion setup guide before enabling." }
+  - { key: draft_ship_from_zip, label: "Draft ship-from ZIP", type: string, description: "Optional US origin ZIP to fill on drafts with both business policies configured. Separate from the shopping delivery ZIP." }
+  - { key: draft_ship_from_city, label: "Draft ship-from city and state", type: string, description: "City, ST for that ZIP when eBay leaves it blank." }
+  - { key: draft_shipping_policy, label: "Draft shipping policy", type: string, description: "Exact US shipping business policy name. Set both draft policies to fill blank fields after an approved draft upload." }
+  - { key: draft_return_policy, label: "Draft return policy", type: string, description: "Exact US return business policy name. Requires an already running signed-in eBay profile." }
   - { key: seller_sync, label: "Sync my seller account", type: bool, description: "Read active listings, recent orders and available Finances data every 30 minutes. Keep a local snapshot without buyer details. No eBay listing or Inventory edits." }
   - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
   - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
