@@ -40,3 +40,22 @@ def test_upload_returns_only_ordered_eps_links_and_reports_partial_failure(uploa
     assert not answer["ok"] and answer["photo_urls"] == ["https://i.ebayimg.com/images/g/example/s-l1600.jpg"]
     assert answer["failed_photo_id"] == "b" * 32 and len(attempts) == 2
     assert all(x not in str(answer) for x in ("secret", "mockjpeg", "private details"))
+
+
+@pytest.mark.parametrize("query", ["?set_id=8800005007", "?token=private", ""])
+def test_eps_public_image_parameter_and_resource_id(upload, monkeypatch, query):
+    client = httpx.Client
+    url = "https://i.ebayimg.com/00/s/example/$_1.JPG" + query
+
+    def respond(req):
+        return httpx.Response(
+            201,
+            json={"imageUrl": url},
+            headers={"Location": "https://apim.ebay.com/commerce/media/v1_beta/image/demo-123"},
+        )
+
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(respond), **kw))
+    result = upload(["a" * 32])
+    assert result["image_ids"] == {"a" * 32: "demo-123"}
+    assert result["photo_urls"] == ([] if "token" in query else [url])
+    assert "private" not in str(result)

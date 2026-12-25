@@ -48,7 +48,8 @@ def inventory_photos(item_id, ids):
 def upload(cfg, item_id, ids):
     photos = inventory_photos(item_id, ids)
     urls = []
-    result = dict(ok=False, item_id=item_id, photo_urls=urls, attached=False, published=False)
+    image_ids = {}
+    result = dict(ok=False, item_id=item_id, photo_urls=urls, image_ids=image_ids, attached=False, published=False)
     current = None
     try:
         with httpx.Client(base_url=_API, timeout=35, follow_redirects=False) as client:
@@ -62,13 +63,20 @@ def upload(cfg, item_id, ids):
                     raise SellerError(
                         f"Picture Services returned HTTP {response.status_code}. Check seller access and image format."
                     )
+                location = response.headers.get("location", "")
+                resource = re.fullmatch(
+                    r"https://apim\.ebay\.com/commerce/media/v1_beta/image/([a-zA-Z0-9_~.-]{1,256})", location
+                )
+                if resource:
+                    image_ids[pid] = resource.group(1)
                 url = response.json().get("imageUrl")
                 if (
                     not isinstance(url, str)
                     or not re.fullmatch(r"https://[a-zA-Z0-9.-]+\.ebayimg\.com/[^|\s]+", url)
-                    or urlsplit(url).query
+                    or urlsplit(url).fragment
+                    or not re.fullmatch(r"(?:set_id=[0-9]+)?", urlsplit(url).query)
                 ):
-                    raise SellerError("No usable eBay image URL returned.")
+                    raise SellerError("eBay accepted the image but returned an unsupported URL. Do not upload again.")
                 urls.append(url)
     except (httpx.HTTPError, ValueError, AttributeError, SellerError) as exc:
         return dict(
