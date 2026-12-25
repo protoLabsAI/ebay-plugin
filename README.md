@@ -51,7 +51,11 @@ A status check never repeats an upload.
    Inventory installed, the agent can pull the item and photos, and save copy there.
    `ebay_prepare_listing` stages a fixed-price feed locally once it has the category ID.
    The title, condition-first description, quantity, category, SKU and price go into the
-   draft with optional condition ID and public image URLs. Costs and pricing evidence stay local.
+   draft with optional condition ID and public image URLs.
+   With Inventory 0.20.1+, ask Merchant to upload selected chat or item photos for a new draft.
+   `ebay_upload_photos` sends up to 12 approved JPEG/PNG files to eBay Picture Services
+   and returns hosted URLs for `ebay_prepare_listing`. It excludes stock photos, cannot
+   publish, and does not edit an existing draft. Costs and pricing evidence stay local.
 2. Choose how to deliver it. With no API credentials, ask for the CSV and upload it in
    [Seller Hub Reports](https://www.ebay.com/sh/reports/uploads) → Uploads. For direct submission,
    put a production eBay **user** OAuth token with `sell.inventory` scope in Settings → Plugins →

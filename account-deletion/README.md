@@ -23,6 +23,8 @@ An unsigned or malformed request is rejected. A 202 acknowledges storage of a **
 
 Every five minutes Merchant retrieves pending notices and verifies the original payload with the eBay Notification API public key before saving a review. A transient failure keeps the batch queued. Invalid signatures never create reviews. After processing, Merchant removes the batch from the Worker. If the Mac stays off or credentials fail, queued data remains in Cloudflare until processing resumes. Check runtime warnings and the alert email configured with eBay.
 
+**Mute a single reminder.** After recording a case for follow-up, create an empty file next to its flagged JSON with the same base name and the extension `.ack` instead of `.json`. Remove the marker to restore the reminder. This only silences that flag. It does not complete a review, change the notice, or mute pending reviews or relay failures. Remove both files when disposing of a resolved case.
+
 **Manual review is the default.** Merchant reports the number of verified notices in runtime warnings and stores the minimum identity fields supplied by eBay in owner-only JSON files in `account-deletion/review/`. Check promptly for records associated with those identifiers across all affected stores and backups. Fulfill applicable deletion obligations, including disposal of the review file, under [eBay's requirements](https://developer.ebay.com/develop/guides/sell/marketplace-user-account-deletion). The handler never deletes inventory or sales records automatically. A successful endpoint challenge alone does not fulfill individual deletion requests.
 
 ## Optional local screening

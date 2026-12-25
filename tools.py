@@ -1138,6 +1138,23 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         )
 
     @tool
+    def ebay_upload_photos(item_id: str, photo_ids: list[str]) -> str:
+        """Upload explicitly approved item photos from inventory_get to eBay Picture Services.
+        Only use selected direct chat/upload photo IDs from this item, never stock, paths or chat URLs.
+        Returns hosted photo_urls for a new draft. Does not attach to existing drafts or publish.
+        On partial success keep returned URLs, never retry successful uploads."""
+        from .listing_photos import upload
+
+        try:
+            return json.dumps(upload(cfg, item_id, photo_ids))
+        except ValueError as exc:
+            return json.dumps(_failure(exc))
+        except Exception:
+            return json.dumps(
+                dict(ok=False, error="Inventory photo handoff unavailable. Check the item and photo IDs.")
+            )
+
+    @tool
     def ebay_prepare_listing(
         title: str,
         condition: str,
@@ -1524,6 +1541,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         *build_seller_tools(seller or Seller(cfg), _history, domain),
         ebay_acquisition,
         ebay_listing_research,
+        ebay_upload_photos,
         ebay_prepare_listing,
         ebay_seller_draft,
         ebay_find_deals,

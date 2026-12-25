@@ -100,3 +100,22 @@ def test_polling_surface_reports_setup_and_stops_after_a_check(tmp_path, monkeyp
 
     asyncio.run(check())
     assert len(gaps) == 2 and gaps[-1][0] == "deletion" and "2 verified" in gaps[-1][1]
+
+
+def test_acknowledgement_only_silences_that_flag(tmp_path, monkeypatch):
+    (tmp_path / "relay.json").write_text(
+        json.dumps({"endpoint": "https://hook.test.workers.dev/notify", "secret": "local"})
+    )
+    relay = Relay(tmp_path, {})
+    monkeypatch.setattr(relay, "drain", lambda: 0)
+    flagged = tmp_path / "flagged"
+    flagged.mkdir()
+    first = flagged / "first.json"
+    first.write_text("{}")
+    assert "Compare" in relay.status()
+    first.with_suffix(".ack").touch()
+    assert relay.status() is None and first.read_text() == "{}"
+    monkeypatch.setattr(relay, "drain", lambda: 2)
+    assert "2 verified" in relay.status()
+    (flagged / "second.json").touch()
+    assert "1 unacknowledged" in relay.status()

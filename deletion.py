@@ -139,14 +139,20 @@ class Relay:
                     raise ReviewBusy() from error
                 raise
             count = self.drain()
-            flagged = len(self._notices("flagged"))
+            flagged = 0
+            for notice in self._notices("flagged"):
+                ack = notice.with_suffix(".ack")
+                if ack.is_symlink() or not ack.is_file():
+                    flagged += 1
             if self.cfg.get("deletion_auto_review") is True and count:
                 # Let the separate scheduled checker run before reporting a backlog.
                 count = sum(time.time() - p.lstat().st_mtime >= 900 for p in self._notices("review"))
             if flagged:
                 return (
-                    f"eBay account deletions need attention. {flagged} possible matches in flagged, "
-                    f"{count} pending review. Check {self.root}."
+                    f"eBay deletions: {flagged} unacknowledged possible match(es), {count} pending review. "
+                    f"Compare identifiers in {self.root / 'flagged'} with your saved records privately. "
+                    "To mute one reminder, create an empty .ack file beside the .json with the same base name. "
+                    "Review is still required."
                 )
             if count:
                 return f"{count} verified eBay deletion notice(s) need review in {self.root / 'review'}."
