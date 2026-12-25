@@ -151,6 +151,10 @@ def test_folder_script_matches_exact_cells_and_one_trusted_draft_link(monkeypatc
 
     node = shutil.which("node")
     if not node:
+        import os
+
+        if os.getenv("CI"):
+            pytest.fail("Node.js is required to exercise the draft folder fixture in CI")
         pytest.skip("Folder script fixture needs Node.js")
 
     def run(profile, url, script, delay):
@@ -192,3 +196,33 @@ def test_folder_script_matches_exact_cells_and_one_trusted_draft_link(monkeypatc
 
     monkeypatch.setattr(background, "_connect", run)
     assert background.locate_draft("profile", "SKU", "Box A")["matches"] == 1
+
+
+@pytest.mark.parametrize("edit", [True, False])
+def test_hidden_script_exception_retries_only_for_reads(monkeypatch, edit):
+    from ebay_plugin import background
+
+    evaluations = []
+
+    def send(method, params, session=None):
+        if method == "Target.createTarget":
+            return {"targetId": "hidden"}
+        if method == "Target.attachToTarget":
+            return {"sessionId": "hidden"}
+        if method == "Runtime.evaluate":
+            evaluations.append(method)
+            if len(evaluations) == 1:
+                return {"exceptionDetails": {}, "result": {}}
+            return {"result": {"value": {"loaded": True}}}
+        return {}
+
+    monkeypatch.setattr(background.time, "sleep", lambda t: None)
+    if edit:
+        with pytest.raises(ValueError, match="evaluation failed"):
+            background._read_target(
+                send, "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456", "true", 0, draft_edit=True
+            )
+        assert len(evaluations) == 1
+    else:
+        assert background._read_target(send, "https://www.ebay.com/itm/123456", "true", 0)["loaded"]
+        assert len(evaluations) == 2

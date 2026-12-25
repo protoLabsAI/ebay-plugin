@@ -60,7 +60,8 @@ def _read_target(send, url, script, delay, *, draft_edit=False):
             result = send(
                 "Runtime.evaluate", dict(expression=expression, returnByValue=True, awaitPromise=True), session
             )
-            if "exceptionDetails" in result:
+            # An editor exception may follow a side effect. Only reads can be retried.
+            if draft_edit and "exceptionDetails" in result:
                 raise ValueError("Hidden page evaluation failed.")
             page = result["result"].get("value")
             if isinstance(page, dict):
