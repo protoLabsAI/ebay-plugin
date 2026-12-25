@@ -141,3 +141,54 @@ def test_editor_limits_navigation_and_serializes_text(monkeypatch):
         with pytest.raises(ValueError):
             draft_policies.check("profile", invalid, "sku", "title", "Ground", "None", True)
     assert not draft_policies.check("profile", "123456", "sku", 'A "box"', "Ground", "None", False)["shipping_match"]
+
+
+def test_folder_script_matches_exact_cells_and_one_trusted_draft_link(monkeypatch):
+    import shutil
+    import subprocess
+
+    from ebay_plugin import background
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Folder script fixture needs Node.js")
+
+    def run(profile, url, script, delay):
+        fixture = """
+        const assert = require('node:assert/strict');
+        const location = new URL('https://www.ebay.com/sh/lst/drafts');
+        let rows = [];
+        const document = { querySelectorAll: () => rows };
+        const inspect = () => SCRIPT;
+        const row = (sku, title, links) => ({
+            querySelector: s => ({
+                'td.shui-dt-column__title': {innerText:title},
+                'td.shui-dt-column__listingSKU': {innerText:sku}
+            })[s],
+            querySelectorAll: s => s === 'img' ? [{src:'https://i.ebayimg.com/00/s/photo.jpg'}] :
+                links.map(link => ({href:new URL(link,location).href}))
+        });
+        const legacy='/sl/list?mode=AddItem&draft_id=123456';
+        const modern='/lstng?draftId=123456&mode=AddItem';
+        rows=[row('SKU2','Box A',[legacy]),row('SKU','Box AA',[modern])];
+        assert.equal(inspect().matches,0);
+        rows.push(row('SKU',' Box   A ',[legacy,modern]));
+        assert.deepEqual(inspect(),{loaded:true,titleMatches:2,matches:1,hasPhoto:true,draftId:'123456'});
+        rows.push(row('SKU','Box A',[modern]));
+        assert.equal(inspect().matches,2);
+        assert.equal(inspect().draftId,undefined);
+        for (const links of [[legacy],[modern]]) {
+            rows=[row('SKU','Box A',links)];
+            assert.equal(inspect().draftId,'123456');
+        }
+        for (const links of [[legacy,modern.replace('123456','222222')],['https://example.org'+legacy],
+                            [modern.replace('AddItem','ReviseItem')],[legacy+'invalid']]) {
+            rows=[row('SKU','Box A',links)];
+            assert.equal(inspect().draftId,undefined);
+        }
+        console.log(JSON.stringify(inspect()));
+        """.replace("SCRIPT", script)
+        return json.loads(subprocess.check_output([node, "-e", fixture], text=True, timeout=10))
+
+    monkeypatch.setattr(background, "_connect", run)
+    assert background.locate_draft("profile", "SKU", "Box A")["matches"] == 1

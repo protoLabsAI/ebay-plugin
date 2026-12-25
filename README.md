@@ -257,6 +257,10 @@ in your agent's `config/langgraph-config.yaml`. The three credentials are stored
 | `client_secret` | blank | Settings (secret) | Your eBay production Cert ID. |
 | `seller_token` | blank | Settings (secret) | An eBay user token for your seller account. Used to read your sales and to submit drafts. |
 | `seller_refresh` | `false` | Settings | Turn on if `seller_token` is a refresh token. |
+| `draft_shipping_policy` | blank | Settings | Exact shipping policy name. Set both names to fill blank draft policies. |
+| `draft_return_policy` | blank | Settings | Exact return policy name, without the listing count. |
+| `draft_ship_from_zip` | blank | Settings | Five-digit US origin ZIP for draft shipping. |
+| `draft_ship_from_city` | blank | Settings | City and state as displayed in Seller Hub for the origin ZIP. |
 | `seller_sync` | `false` | Settings | Read your listings, orders and earnings every 30 minutes while the agent runs. |
 | `deletion_auto_review` | `false` | Settings | Let the separate local screening job clear verified account-deletion notices that match nothing. See [account deletion](account-deletion/README.md). |
 | `use_browse` | `false` | Settings | Search deals and watches through eBay's Browse API instead of the browser. |
