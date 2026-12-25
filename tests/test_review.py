@@ -149,7 +149,7 @@ def test_manual_default_silent_nonmatches_and_stalled_job(agent, monkeypatch):
     (paths.store("notes") / "item.md").write_text(r"Shop\u002E2.name")
     relay._save(receipt(2))
     assert "1 flagged" in review.run(base, True)
-    assert "1 possible" in relay.status()
+    assert "1 unacknowledged possible" in relay.status()
     assert "No pending" in review.run(base, True)
 
 

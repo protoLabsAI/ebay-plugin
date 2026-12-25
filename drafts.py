@@ -170,6 +170,13 @@ class Drafts:
             raise ValueError("Unknown draft_id. Prepare the listing with a category_id first.")
         content, task = row
         result = {"ok": True, "draft_id": draft_id, "published": False, "seller_hub": _FOLDER}
+        if action == "locate":
+            if not task:
+                raise ValueError("Only submitted drafts can be located.")
+            from .background import locate_draft
+
+            record = list(csv.reader(io.StringIO(content.decode("utf-8"))))[-1]
+            return dict(result, folder_check=locate_draft(cfg.get("profile"), record[1], record[3]))
         if action == "export":
             if not save_media:
                 raise SellerError("CSV export requires a host with media storage.")
@@ -182,7 +189,7 @@ class Drafts:
                 "next_step": "Upload once via Seller Hub Reports → Uploads. Check existing tasks before uploading.",
             }
         if action not in ("submit", "status"):
-            raise ValueError("Choose submit, status or export.")
+            raise ValueError("Choose submit, status, locate or export.")
         if not task and action == "status":
             return {**result, "state": "prepared"}
         try:

@@ -56,7 +56,14 @@ account. A seller can have active listings without a paid eBay Store subscriptio
    Check any product codes, component counts and base sizes against item evidence
    or a manufacturer source before including them. Omit unverified details.
    Leave uncertain condition IDs and photos for Seller Hub. Only send product images
-   already approved for public display, never signed or local URLs. Keep fees, costs, bin,
+   already approved for public display, never signed or local URLs.
+   For a new seller draft with approved photos, save the selected chat images to
+   the item via `inventory_save_photos`, check IDs with `inventory_get`, then call
+   `ebay_upload_photos` and pass its photo_urls to `ebay_prepare_listing`. Use only
+   direct chat or uploaded images. Keep successful URLs on partial failure.
+   Hosting alone does not attach a photo. Never resubmit an existing seller draft
+   to add photos. Use the existing Seller Hub editor for that.
+   Keep fees, costs, bin,
    pricing evidence and operator notes out of buyer copy. Show title, description, quantity,
    price, missing fields and estimated profit with its assumptions. Save copy through
    `inventory_draft_write` for Inventory items. Respect Inventory's own draft-only turns.

@@ -288,3 +288,28 @@ def test_failed_legacy_task_reports_the_row_error_without_reupload(api):
     assert not result["ok"] and not result["draft_created"] and result["success_count"] == 0
     assert result["errors"] == [{"code": "BAF.Error.5", "message": "Invalid action, Draft"}]
     assert "private-data" not in str(result)
+
+
+def test_locate_requires_a_submission_and_uses_saved_sku_and_title(monkeypatch, tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from ebay_plugin import background
+
+    checks = []
+
+    def locate(profile, sku, title):
+        checks.append((profile, sku, title))
+        return {"loaded": True, "matches": 1}
+
+    monkeypatch.setattr(background, "locate_draft", locate)
+    path = tmp_path / "drafts.db"
+    call = _build({"profile": "test-profile", "history_db": str(path)})
+    draft_id = call("prepare_listing", **_DRAFT)["draft_id"]
+    assert "Only submitted" in call("seller_draft", draft_id=draft_id, action="locate")["error"]
+    assert not checks
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE seller_drafts SET task='submitted' WHERE id=?", (draft_id,))
+    result = call("seller_draft", draft_id=draft_id, action="locate")
+    assert result["folder_check"]["matches"] == 1 and result["published"] is False
+    assert checks == [("test-profile", _DRAFT["sku"], _DRAFT["title"])]

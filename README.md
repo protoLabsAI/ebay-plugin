@@ -51,7 +51,11 @@ A status check never repeats an upload.
    Inventory installed, the agent can pull the item and photos, and save copy there.
    `ebay_prepare_listing` stages a fixed-price feed locally once it has the category ID.
    The title, condition-first description, quantity, category, SKU and price go into the
-   draft with optional condition ID and public image URLs. Costs and pricing evidence stay local.
+   draft with optional condition ID and public image URLs.
+   With Inventory 0.20.1+, ask Merchant to upload selected chat or item photos for a new draft.
+   `ebay_upload_photos` sends up to 12 approved JPEG/PNG files to eBay Picture Services
+   and returns hosted URLs for `ebay_prepare_listing`. It excludes stock photos, cannot
+   publish, and does not edit an existing draft. Costs and pricing evidence stay local.
 2. Choose how to deliver it. With no API credentials, ask for the CSV and upload it in
    [Seller Hub Reports](https://www.ebay.com/sh/reports/uploads) → Uploads. For direct submission,
    put a production eBay **user** OAuth token with `sell.inventory` scope in Settings → Plugins →
@@ -275,7 +279,8 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_listing_research` | US Seller Hub sales and separate Browse offers with category and condition IDs when available. |
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
-| `ebay_seller_draft` | Submit, check or export the unpublished draft. |
+| `ebay_upload_photos` | Host selected direct item photos on eBay for use in new drafts. |
+| `ebay_seller_draft` | Submit, check or export the unpublished draft. Use locate for a read-only title and SKU check on the first page of Seller Hub drafts in an already running profile. |
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
