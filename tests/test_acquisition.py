@@ -173,3 +173,43 @@ def test_competing_price_can_lower_but_never_raise_evidence(acquire, monkeypatch
     for ask, basis in [(58.65, 58.65), (150, 100)]:
         result = acquire(action="collection", items=[dict(name="Kit", query="NOS", price_cap=ask)])
         assert result["lot"]["gross"] == basis
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+def test_listing_research_preserves_native_asks_when_sold_unavailable(monkeypatch, blocked):
+    import httpx
+
+    def api(request):
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "app-token", "expires_in": 7200})
+        assert "conditions:{NEW}" in request.url.params["filter"]
+        offer = dict(
+            buyingOptions=["FIXED_PRICE"],
+            price=dict(currency="USD", value="38.00"),
+            shippingOptions=[dict(shippingCost=dict(currency="USD", value="3.00"))],
+            leafCategoryIds=["12345"],
+            conditionId="1000",
+            itemLocation=dict(country="US"),
+            itemWebUrl="https://www.ebay.com/itm/123456789012",
+            title="Kit NOS",
+        )
+        return httpx.Response(200, json=dict(itemSummaries=[offer]))
+
+    def hidden(*args):
+        if blocked:
+            raise TimeoutError("private browser path")
+        return read_page("Kit", 32)
+
+    client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(api), **kw))
+    monkeypatch.setattr("ebay_plugin.background.read_hidden", hidden)
+    cfg = dict(use_browse=True, client_id="app", client_secret="secret")
+    tool = next(t for t in build_tools(cfg) if t.name == "ebay_listing_research")
+    data = json.loads(tool.invoke(dict(query="Kit", condition="new")))
+    (match,) = data["active"]["matches"]
+    assert match["total"] == 41 and match["category_id"] == "12345" and match["country"] == "US"
+    assert match["condition_id"] == "1000"
+    if blocked:
+        assert not data["sold"]["ok"] and "private" not in str(data) and "rows" not in data["sold"]
+    else:
+        assert data["sold"]["rows"][0]["item"] == 32 and data["sold"]["rows"][0]["sold"] == 10

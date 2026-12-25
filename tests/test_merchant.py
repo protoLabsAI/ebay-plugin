@@ -103,7 +103,7 @@ def test_submission_retry_only_checks_the_original_seller_hub_task(api, timeout)
             return httpx.Response(200, json={"access_token": "seller"})
         assert request.headers["Authorization"] == "Bearer seller"
         if path.endswith("/task"):
-            assert json.loads(request.content) == {"feedType": "FX_LISTING", "schemaVersion": "1.0"}
+            assert json.loads(request.content) == {"feedType": "FX_DRAFT", "schemaVersion": "1.0"}
             return httpx.Response(202, headers={"location": "/sell/feed/v1/task/task-1"})
         if path.endswith("/upload_file"):
             assert b"\r\nDraft,KIT-1," in request.content
@@ -113,7 +113,7 @@ def test_submission_retry_only_checks_the_original_seller_hub_task(api, timeout)
         return httpx.Response(
             200,
             json={
-                "feedType": "FX_LISTING",
+                "feedType": "FX_DRAFT",
                 "taskId": "task-1",
                 "status": "COMPLETED",
                 "uploadSummary": {"successCount": 1, "failureCount": 0},
@@ -248,3 +248,43 @@ def test_legacy_batch_skips_a_native_filter_and_keeps_basic_watches(monkeypatch)
     monkeypatch.setattr(tools, "_fetch", lambda *a, **k: ([], 0, dict(query_rewritten=False, headline_count=0)))
     result = legacy("watch", action="check")
     assert not result["checks"][0]["ok"] and result["checks"][1]["ok"]
+
+
+def test_listing_accepts_inventory_copy_without_repeating_the_condition():
+    result = _build()(
+        "prepare_listing",
+        **(_DRAFT | dict(condition="New", condition_id="1000", contents="Condition: New in box.\n\nOne kit.")),
+    )
+    assert result["draft"]["description"] == "Condition: New in box.\n\nOne kit."
+
+
+def test_failed_legacy_task_reports_the_row_error_without_reupload(api):
+    def respond(request):
+        if request.url.path.endswith("/task"):
+            return httpx.Response(202, headers={"location": "/sell/feed/v1/task/old"})
+        if request.url.path.endswith("/upload_file"):
+            return httpx.Response(200)
+        assert request.method == "GET"
+        if request.url.path.endswith("/download_result_file"):
+            return httpx.Response(
+                200,
+                content=b'Line Number,ErrorCode,ErrorMessage,Private\r\n3,BAF.Error.5,"Invalid action, Draft",private-data\r\n',
+            )
+        return httpx.Response(
+            200,
+            json=dict(
+                taskId="old",
+                feedType="FX_LISTING",
+                status="COMPLETED_WITH_ERROR",
+                uploadSummary={"successCount": 0, "failureCount": 1},
+            ),
+        )
+
+    api(respond)
+    call = _build({"seller_token": "token"})
+    draft_id = call("prepare_listing", **_DRAFT)["draft_id"]
+    call("seller_draft", draft_id=draft_id, action="submit")
+    result = call("seller_draft", draft_id=draft_id)
+    assert not result["ok"] and not result["draft_created"] and result["success_count"] == 0
+    assert result["errors"] == [{"code": "BAF.Error.5", "message": "Invalid action, Draft"}]
+    assert "private-data" not in str(result)

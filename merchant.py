@@ -43,7 +43,10 @@ def listing(
         raise ValueError("Confirm condition, included contents and positive quantity before drafting.")
     if not price_basis.strip():
         raise ValueError("Give the price a basis and date, such as the operator's dated target.")
-    description = f"Condition: {condition}\n\n{contents.strip()}"
+    description = contents.strip()
+    # Inventory copy can already start with a more specific condition, e.g. New in box.
+    if not re.match(r"Condition:\s*" + re.escape(condition.strip()) + r"(?=\W|$)", description, re.I):
+        description = f"Condition: {condition}\n\n{description}"
     if len(description) > 4000:
         raise ValueError("Keep the description including condition within 4000 characters for Inventory.")
     if re.search(r"<\s*/?\s*[a-zA-Z][^>]*>", title + description):
@@ -130,6 +133,7 @@ def rank(search, source, rows, dropped, meta):
                 "item_id": item,
                 "title": row.title[:180],
                 "condition": row.condition,
+                **{k: getattr(row, k) for k in ("category_id", "condition_id", "country") if getattr(row, k, "")},
                 "price": row.price,
                 "shipping": row.shipping,
                 "total": total,

@@ -123,10 +123,10 @@ class CoreBrowser:
 
     def check_wall(self, url: str):
         """A generic wall (Cloudflare, a 403/429, a vendor CAPTCHA) on the current page, as
-        core's wall label, or ``""``. Run only when the tools' own read found no results and no
+        the typed wall, or ``None``. Run only when the tools' own read found no results and no
         eBay-specific reason, to name what the page actually is."""
         r = self.client.check_wall(url)
-        return r.wall.label if getattr(r, "kind", "") == "wall" and r.wall is not None else ""
+        return r.wall if getattr(r, "kind", "") == "wall" else None
 
     def close(self) -> None:
         self.client.close()

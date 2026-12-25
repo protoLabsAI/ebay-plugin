@@ -35,7 +35,17 @@ item IDs and SKUs without writing back to stock. A paid Store subscription is op
 `ebay_saved_comps` searches past marketplace sold checks locally. Fresh marketplace
 sold comparisons still use the browser. Your own sold prices come from `ebay_my_sales`.
 
+For US listing prices, `ebay_listing_research` reads the last 30 days of Seller Hub
+Product Research in a hidden tab of the running signed-in eBay profile. It also
+checks Browse API offers. Either source can succeed independently. Filter sold
+titles manually for matching condition and edition. The condition filter applies
+only to asks. Compare item prices and delivered totals separately.
+
 ### Get a draft into Seller Hub
+
+Direct uploads use the draft-specific FX_DRAFT feed. Status also reads earlier FX_LISTING
+tasks. If processing failed, check the success count and any row errors before acting.
+A status check never repeats an upload.
 
 1. Confirm the item, condition, quantity, price basis and numeric US category ID. With
    Inventory installed, the agent can pull the item and photos, and save copy there.
@@ -262,13 +272,14 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_my_listings` | Active prices, quantities, slow movers and Inventory matches. |
 | `ebay_my_sales` | Recent personal sales and actual unit prices, with flags for orders to exclude. |
 | `ebay_earnings` | Signed seller activity for a date range from eBay Finances. |
+| `ebay_listing_research` | US Seller Hub sales and separate Browse offers with category and condition IDs when available. |
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
-| `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |
+| `ebay_price_and_profit` | Run public sold-page comparisons through fees and your costs. |
 | `ebay_price_check` | Median/quartile stats for an item. Sold by default; `sold=False` for asking prices. |
 | `ebay_net_proceeds` | Itemized fees, costs, net and margin for one sale. |
 | `ebay_breakeven` | The lowest price that doesn't lose money. |

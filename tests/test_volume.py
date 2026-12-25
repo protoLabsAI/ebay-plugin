@@ -266,3 +266,25 @@ def test_unsupported_browser_cannot_open_visible_tab(tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError, match="hidden"):
         read_hidden(str(tmp_path), "https://www.ebay.com/itm/100", ITEM_JS)
+
+
+def test_hidden_research_only_accepts_sold_view_and_preserves_empty_page(monkeypatch):
+    from ebay_plugin import acquisition as ac
+    from ebay_plugin import background
+
+    url = ac.research_url("test & test")
+    with pytest.raises(ValueError, match="US Seller Hub"):
+        background.read_hidden("", url.replace("SOLD", "ACTIVE"), ac.SCRIPT)
+    with pytest.raises(ValueError, match="profile"):
+        background.read_hidden("", url, ac.SCRIPT)
+
+    page = dict(path="/sh/research", market="EBAY-US", q="test & test", tab="SOLD", duration="30", rows=[])
+
+    def send(method, params, session=None):
+        return dict(targetId="t", sessionId="s", result=dict(value=page))
+
+    clock = iter([0, 1, 7])
+    monkeypatch.setattr(background, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None))
+    data = background._read_target(send, url, ac.SCRIPT, 0)
+    with pytest.raises(ValueError, match="No usable sold rows"):
+        ac.parse("test & test", data, "now")

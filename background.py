@@ -10,6 +10,8 @@ from pathlib import Path
 
 import httpx
 
+from .acquisition import SCRIPT
+
 
 def _endpoint(profile):
     if not profile:
@@ -45,13 +47,22 @@ def _read_target(send, url, script, delay):
             "location.origin === 'https://www.ebay.com' && !document.hasFocus() && "
             f"document.readyState === 'complete' ? ({script}) : null"
         )
+        if script == SCRIPT:
+            # Never run extraction on a sign-in page, even after a redirect.
+            expression = "location.hostname === 'signin.ebay.com' ? {gate:true} : " + expression
+        empty = None
         until = time.monotonic() + 6
         while time.monotonic() < until:
             result = send("Runtime.evaluate", dict(expression=expression, returnByValue=True), session)
             page = result["result"].get("value")
             if isinstance(page, dict):
-                return page
+                if script != SCRIPT or page.get("gate") or page.get("rows") or page.get("path") != "/sh/research":
+                    return page
+                # Metrics load asynchronously. Preserve an empty page for the parser.
+                empty = page
             time.sleep(0.35)
+        if empty is not None:
+            return empty
         raise TimeoutError("Hidden listing did not load.")
     finally:
         send("Target.closeTarget", dict(targetId=target))
@@ -59,7 +70,13 @@ def _read_target(send, url, script, delay):
 
 def read_hidden(profile, url, script, delay=1.5):
     """Never launch a browser, select a visible tab, or fall back to one."""
-    if not re.fullmatch(r"https://www\.ebay\.com/(?:itm/[0-9]{1,18}|str/[a-zA-Z0-9_-]{1,100}\?_pgn=1)", url):
+    if script == SCRIPT:
+        if not re.fullmatch(
+            r"https://www\.ebay\.com/sh/research\?marketplace=EBAY-US&keywords=[a-zA-Z0-9%+_.~-]+&dayRange=30&categoryId=0&tabName=SOLD",
+            url,
+        ):
+            raise ValueError("Expected US Seller Hub sold research.")
+    elif not re.fullmatch(r"https://www\.ebay\.com/(?:itm/[0-9]{1,18}|str/[a-zA-Z0-9_-]{1,100}\?_pgn=1)", url):
         raise ValueError("Expected a US listing or storefront.")
     port, path = _endpoint(profile)
     from websockets.sync.client import connect

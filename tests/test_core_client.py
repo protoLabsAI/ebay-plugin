@@ -224,6 +224,7 @@ def test_a_generic_wall_is_named_before_blaming_the_markup(monkeypatch):
     )
     out = json.loads(_tool("ebay_price_check").invoke({"query": "x"}))
     assert out["error_kind"] == "wall" and "an HTTP 403 Forbidden response" in out["error"]
+    assert out["wall"] == "http_403" and "ebay_listing_research" in out["next_step"]
     assert any(call[0] == "check_wall" for call in built[0].calls)
 
 
