@@ -157,6 +157,9 @@ class Listing:
     #: Paid placement. Excluded from statistics — an ad is what a seller paid to show you,
     #: not what the market is charging, and letting ads into a median biases it upward.
     sponsored: bool = False
+    category_id: str = ""
+    condition_id: str = ""
+    country: str = ""
 
     def as_dict(self) -> dict:
         return asdict(self)

@@ -130,6 +130,7 @@ def rank(search, source, rows, dropped, meta):
                 "item_id": item,
                 "title": row.title[:180],
                 "condition": row.condition,
+                **{k: getattr(row, k) for k in ("category_id", "condition_id", "country") if getattr(row, k, "")},
                 "price": row.price,
                 "shipping": row.shipping,
                 "total": total,

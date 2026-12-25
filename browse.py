@@ -54,7 +54,17 @@ def _listing(row: dict) -> Listing | None:
     ):
         return None
     shipping = [_usd(o.get("shippingCost")) for o in row.get("shippingOptions") or [] if isinstance(o, dict)]
+    leaves = row.get("leafCategoryIds")
+    leaf = leaves[0] if isinstance(leaves, list) and len(leaves) == 1 else ""
+    condition_id = row.get("conditionId")
+    location = row.get("itemLocation")
+    country = location.get("country") if isinstance(location, dict) else None
     return Listing(
+        category_id=leaf if isinstance(leaf, str) and re.fullmatch("[1-9][0-9]{0,9}", leaf) else "",
+        condition_id=condition_id
+        if isinstance(condition_id, str) and re.fullmatch("[1-9][0-9]{0,9}", condition_id)
+        else "",
+        country=country if isinstance(country, str) and re.fullmatch("[A-Z]{2}", country) else "",
         title=str(row.get("title") or "").strip(),
         url=str(row.get("itemWebUrl") or ""),
         price=_usd(row.get("price")),

@@ -59,7 +59,17 @@ def _read_target(send, url, script, delay):
 
 def read_hidden(profile, url, script, delay=1.5):
     """Never launch a browser, select a visible tab, or fall back to one."""
-    if not re.fullmatch(r"https://www\.ebay\.com/(?:itm/[0-9]{1,18}|str/[a-zA-Z0-9_-]{1,100}\?_pgn=1)", url):
+    from .acquisition import SCRIPT
+
+    if script == SCRIPT:
+        if not re.fullmatch(
+            r"https://www\.ebay\.com/sh/research\?marketplace=EBAY-US&keywords=[a-zA-Z0-9%+_.~-]+&dayRange=30&categoryId=0&tabName=SOLD",
+            url,
+        ):
+            raise ValueError("Expected US Seller Hub sold research.")
+        # Metrics are loaded asynchronously. Wait for the table or a verification page.
+        script = f"(()=>{{const p={SCRIPT};return p.gate || p.rows.length ? p : null}})()"
+    elif not re.fullmatch(r"https://www\.ebay\.com/(?:itm/[0-9]{1,18}|str/[a-zA-Z0-9_-]{1,100}\?_pgn=1)", url):
         raise ValueError("Expected a US listing or storefront.")
     port, path = _endpoint(profile)
     from websockets.sync.client import connect

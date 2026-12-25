@@ -100,6 +100,11 @@ def _failure(exc: Exception) -> dict:
     out = {"ok": False, "error": str(exc), "error_kind": kind, "next_step": _NEXT_STEP.get(kind, _NEXT_STEP["browser"])}
     if isinstance(exc, BrowserWall) and exc.wall_kind:
         out["wall"] = exc.wall_kind
+        if exc.wall_kind == "http_403":
+            out["next_step"] = (
+                "Stop this search. A 403 alone does not establish a sign-in challenge. For a US listing use "
+                "ebay_listing_research once for Seller Hub sales and native asks. Keep them separate."
+            )
     if isinstance(exc, BrowserTimeout) and exc.step:
         out["timeout_step"] = exc.step
         if exc.diagnosis:
@@ -149,10 +154,13 @@ def _name_generic_wall(browser, url: str, marketplace: str) -> None:
     if not callable(check):
         return
     try:
-        label = check(url)
+        wall = check(url)
     except Exception:  # noqa: BLE001 — a diagnostic must never replace the real error
         return
-    if label:
+    if wall:
+        label = getattr(wall, "label", wall)
+        if marketplace == "eBay" and getattr(wall, "kind", "") == "http_403":
+            raise BrowserWall(f"eBay answered with {label} instead of results. Access denied on this page.", "http_403")
         raise BrowserWall(
             f"{marketplace} answered with {label} instead of results. Complete or clear it in the browser "
             "window, then retry — this plugin hands that to you rather than working around it.",
@@ -615,7 +623,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         limit: int = 0,
         fresh: bool = False,
     ) -> str:
-        """What does this item actually go for on eBay? Returns median/quartile price statistics plus a sample of matching listings.
+        """For US listing drafts start with ebay_listing_research. What does this item actually go for on eBay? Returns median/quartile price statistics plus a sample of matching listings.
 
         Defaults to SOLD listings — what buyers actually paid — which is the number to price
         against. Set sold=False for current asking prices, which say what sellers hope for,
@@ -1300,6 +1308,47 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
     failures = (BrowserError, EbayError, BrowseError, ValueError)
 
     @tool
+    def ebay_listing_research(query: str, condition: str = "any", limit: int = 10) -> str:
+        """Start US listing pricing here. Read 30 days of Seller Hub sold rows in a hidden tab
+        and current Browse API asks independently. No window launches or listing changes.
+        condition (new, used, any) filters asks ONLY. Screen sold titles for condition and exact kit.
+        Use category_id and condition_id from matching US offers only. Never count an ask as a sale."""
+        from datetime import UTC, datetime
+
+        from . import acquisition as ac
+
+        try:
+            search = merchant.criteria(query, 999999999, condition)
+        except ValueError as exc:
+            return json.dumps(_failure(exc))
+        query = search["query"]
+        if browse.enabled:
+            try:
+                active = _deals(search)
+                active["matches"] = active["matches"][: max(1, min(limit, 20))]
+                active.pop("max_total")
+            except failures as exc:
+                active = _failure(exc)
+        else:
+            active = dict(ok=False, error="Native Browse is disabled.")
+        try:
+            page = read_hidden(opts["profile"], ac.research_url(query), ac.SCRIPT, opts["min_interval_s"])
+        except Exception:
+            sold = dict(
+                ok=False, error="Hidden Seller Hub research unavailable. Check the running signed-in eBay profile."
+            )
+        else:
+            try:
+                sold = dict(
+                    ok=True,
+                    basis="US Seller Hub 30 days, all conditions. Item USD averages per listing, shipping separate. Screen titles.",
+                    **ac.parse(query, page, datetime.now(UTC).isoformat()),
+                )
+            except ValueError as exc:
+                sold = dict(ok=False, error=str(exc))
+        return json.dumps(dict(ok=sold["ok"] or active["ok"], sold=sold, active=active))
+
+    @tool
     def ebay_find_deals(query: str, max_total: float, condition: str = "any", limit: int = 8) -> str:
         """Find current US Buy It Now offers within a USD ceiling including stated shipping, before tax.
         Searches one fresh page. condition is any, new or used. Ranked by delivered ask. Verify the
@@ -1473,6 +1522,7 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
     return [
         *build_seller_tools(seller or Seller(cfg), _history, domain),
         ebay_acquisition,
+        ebay_listing_research,
         ebay_prepare_listing,
         ebay_seller_draft,
         ebay_find_deals,

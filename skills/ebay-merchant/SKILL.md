@@ -44,9 +44,14 @@ account. A seller can have active listings without a paid eBay Store subscriptio
    existing listings and photos. Stop on sold, missing, withdrawn or already listed stock
    until the operator resolves the discrepancy. Use the item ID as SKU. Count identical
    units for sale, not the number of pieces inside the kit.
-2. Use confirmed contents and defects. Ask about unknown condition, missing parts or price.
-   For pricing load ebay-pricing and compare sold evidence against competition. A shipped
-   comp includes delivery, so account for postage before choosing the item price.
+2. Use confirmed contents and defects. Never infer a seal from new-in-box condition.
+   When asked to choose a price, use ebay_listing_research and load ebay-pricing.
+   Search once for the known item. Screen sold rows by title, condition and edition.
+   Compare delivered asks against item price plus expected shipping and handling.
+   Verify the US category_id and condition_id using multiple matching US offers.
+   If sold evidence is unavailable, say so and use matching active offers and
+   costs for a provisional draft when the operator delegated pricing. Never infer
+   demand from asks. Continue drafting without optional photos or a claim of shrink wrap.
 3. Use `ebay_prepare_listing`. Supply a verified numeric US category_id to stage a draft.
    Leave uncertain condition IDs and photos for Seller Hub. Only send product images
    already approved for public display, never signed or local URLs. Keep fees, costs, bin,

@@ -35,6 +35,12 @@ item IDs and SKUs without writing back to stock. A paid Store subscription is op
 `ebay_saved_comps` searches past marketplace sold checks locally. Fresh marketplace
 sold comparisons still use the browser. Your own sold prices come from `ebay_my_sales`.
 
+For US listing prices, `ebay_listing_research` reads the last 30 days of Seller Hub
+Product Research in a hidden tab of the running signed-in eBay profile. It also
+checks Browse API offers. Either source can succeed independently. Filter sold
+titles manually for matching condition and edition. The condition filter applies
+only to asks. Compare item prices and delivered totals separately.
+
 ### Get a draft into Seller Hub
 
 1. Confirm the item, condition, quantity, price basis and numeric US category ID. With
@@ -262,6 +268,7 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_my_listings` | Active prices, quantities, slow movers and Inventory matches. |
 | `ebay_my_sales` | Recent personal sales and actual unit prices, with flags for orders to exclude. |
 | `ebay_earnings` | Signed seller activity for a date range from eBay Finances. |
+| `ebay_listing_research` | US Seller Hub sales and separate Browse offers with category and condition IDs when available. |
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. |

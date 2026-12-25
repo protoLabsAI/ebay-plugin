@@ -5,6 +5,22 @@ description: Price an item against real eBay data — sold comps, how to narrow 
 
 # Pricing against eBay
 
+## Price a US listing
+
+Start with `ebay_listing_research` for the exact product. It checks Seller Hub
+Product Research in a hidden tab and Browse API competition independently. Check
+each source's ok flag. The condition filter applies only to active offers. Screen
+the sold titles for the same condition, edition and quantity. Exclude ambiguous
+rows, lots, individual parts, preorder listings and alternatives. Report unit
+counts and dates. Seller Hub item averages are distinct from delivered prices.
+Compare the intended buyer total, including shipping and handling, against asks.
+
+If one source fails, keep the other. On a plain HTTP 403 stop that search.
+Only ask for human verification if a challenge or sign-in page actually appeared.
+When asked to pick a listing price, use a clearly labeled provisional price
+from relevant competition and costs if there is no sold evidence. Continue the
+unpublished draft. Do not estimate sell-through or claim a sale from an ask.
+
 ## Fast lookups
 
 For what *we sold* use `ebay_my_sales` and only comparable lines. Give the sale date,
@@ -118,7 +134,7 @@ A median sale price is not money in your pocket. eBay's cut is real and non-triv
 recommendation that stops at the headline price is misleading.
 
 - `ebay_price_and_profit` does the whole thing in one call: comps → fees → your costs → net at
-  the p25 / median / p75 price. Prefer it for "what should I list this at?".
+  the p25 / median / p75 price. Use it for browser-based sold comparisons when the operator wants that view.
 - `ebay_net_proceeds` itemizes a single sale you already know the numbers for.
 - `ebay_breakeven` is the floor. Quote it when the operator is deciding whether a sale is
   worth making at all.
