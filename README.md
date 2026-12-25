@@ -70,9 +70,23 @@ A status check never repeats an upload.
    The same staged file reuses its task even after a timeout. On an uncertain or failed
    upload check Reports before uploading a corrected file. A CSV uploaded manually is
    invisible to the plugin, so choose only one delivery method.
-4. Review [Seller Hub Drafts](https://www.ebay.com/sh/lst/drafts). Add local photos, required
-   item specifics, postage and returns there. Publish yourself. Record the live URL in
-   Inventory only after publication.
+4. To fill shipping and returns, set **Draft shipping policy** and **Draft return policy**
+   to the exact names from your [business policies](https://www.ebay.com/bp/manage).
+   Leave off the listing counts. You can also configure **Draft ship-from ZIP** and
+   **Draft ship-from city and state**. These are independent of the delivery ZIP for shopping.
+   Pass packed weight and outside dimensions per draft, including as a follow-up.
+   Use total ounces (`packed_oz`) and three whole inches (`package_inches` in length,
+   width, height order) together on apply or verification.
+   For requested account drafts, Merchant follows a
+   confirmed FX_DRAFT upload with `apply_policies`. This needs your signed-in US eBay
+   browser profile already running. In a hidden tab it checks the first page of Drafts
+   for a unique SKU and title, confirms the draft in the editor, and fills blank
+   selections. It leaves conflicting values alone. A fresh read checks both names.
+   Use `verify_policies` for a read-only check. If either step fails, review both
+   fields in the existing draft. Never upload a second copy to correct them.
+5. Review [Seller Hub Drafts](https://www.ebay.com/sh/lst/drafts). Check the policy terms,
+   photos, payment, required item specifics and packed weight and dimensions. Publish
+   yourself. Record the live URL in Inventory only after publication.
 
 ### Find and watch deals
 
@@ -280,7 +294,7 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_upload_photos` | Host selected direct item photos on eBay for use in new drafts. |
-| `ebay_seller_draft` | Submit, check or export the unpublished draft. Use locate for a read-only title and SKU check on the first page of Seller Hub drafts in an already running profile. |
+| `ebay_seller_draft` | Submit, check or export the unpublished draft. Fill and verify configured shipping and return policies. Use locate for a read-only title and SKU check on the first page of Seller Hub drafts in an already running profile. |
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |

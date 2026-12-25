@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import draft_policies
+
 _API = "https://api.ebay.com"
 _TASKS = "/sell/feed/v1/task"
 _FOLDER = "https://www.ebay.com/sh/lst/drafts"
@@ -163,7 +165,10 @@ class Drafts:
             db.execute("INSERT OR IGNORE INTO seller_drafts(content) VALUES (?)", (content,))
             return db.execute("SELECT id FROM seller_drafts WHERE content=?", (content,)).fetchone()[0]
 
-    def run(self, cfg, draft_id, action, save_media):
+    def run(self, cfg, draft_id, action, save_media, packed_oz=0, package_inches=None):
+        packed = draft_policies.package(packed_oz, package_inches)
+        if packed and action not in ("apply_policies", "verify_policies"):
+            raise ValueError("Use package measurements with apply_policies or verify_policies after the upload.")
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute("SELECT content,task FROM seller_drafts WHERE id=?", (draft_id,)).fetchone()
         if not row:
@@ -188,8 +193,11 @@ class Drafts:
                 "state": "exported",
                 "next_step": "Upload once via Seller Hub Reports → Uploads. Check existing tasks before uploading.",
             }
-        if action not in ("submit", "status"):
-            raise ValueError("Choose submit, status, locate or export.")
+        policy_action = action in ("apply_policies", "verify_policies")
+        if policy_action and not task:
+            raise ValueError("Only submitted drafts can use business policies.")
+        if not policy_action and action not in ("submit", "status"):
+            raise ValueError("Choose submit, status, locate, apply_policies, verify_policies or export.")
         if not task and action == "status":
             return {**result, "state": "prepared"}
         try:
@@ -235,6 +243,24 @@ class Drafts:
                 summary = data.get("uploadSummary") or {}
                 created = status == "COMPLETED" and summary.get("successCount") == 1 and not summary.get("failureCount")
                 failed = status in {"COMPLETED_WITH_ERROR", "FAILED", "ABORTED"} or bool(summary.get("failureCount"))
+                eligible = created and data["feedType"] == "FX_DRAFT"
+                if policy_action and not eligible:
+                    return dict(result, ok=False, task_id=task, error="Policies require a confirmed FX_DRAFT upload.")
+                if policy_action:
+                    record = list(csv.reader(io.StringIO(content.decode("utf-8"))))[-1]
+                    check = draft_policies.reconcile(cfg, record[1], record[3], action == "apply_policies", packed)
+                    return dict(
+                        result,
+                        task_id=task,
+                        draft_created=True,
+                        ok=bool(check.get("policies_verified")) and not check.get("error"),
+                        **check,
+                    )
+                next_step = "Creation unconfirmed. Check Seller Hub Reports → Uploads before taking further action."
+                if created:
+                    next_step = "Check shipping, returns and item specifics in Seller Hub."
+                    if eligible and draft_policies.configured(cfg):
+                        next_step = "Call apply_policies on this draft_id with known packed_oz and package_inches if supplied. Fill blank policies and check shipping."
                 return {
                     **result,
                     "ok": not failed,
@@ -245,9 +271,7 @@ class Drafts:
                     "task_id": task,
                     "state": status,
                     "draft_created": created,
-                    "next_step": "Review the draft in Seller Hub."
-                    if created
-                    else "Creation unconfirmed. Check Seller Hub Reports → Uploads before taking further action.",
+                    "next_step": next_step,
                 }
         except (httpx.HTTPError, ValueError, AttributeError, SellerError) as exc:
             message = str(exc) if isinstance(exc, SellerError) else "Could not confirm the eBay feed response."

@@ -89,3 +89,55 @@ def test_upload_handles_uncertain_responses_without_leaking_data(upload, monkeyp
     answer = upload(["a" * 32])
     assert not answer["ok"] and not answer["photo_urls"]
     assert not any(s in str(answer) for s in ("example.com", "private", "non-json"))
+
+
+def test_draft_edit_focus_only_on_new_hidden_target(monkeypatch):
+    from ebay_plugin import background
+
+    calls = []
+
+    def send(method, params, session=None):
+        calls.append(method)
+        if method == "Target.createTarget":
+            assert params == dict(url="about:blank", background=True, hidden=True)
+            return {"targetId": "isolated"}
+        if method == "Target.attachToTarget":
+            assert params["targetId"] == "isolated"
+            return {"sessionId": "hidden"}
+        if method == "Target.closeTarget":
+            assert params == {"targetId": "isolated"}
+            return {}
+        assert session == "hidden"
+        if method == "Emulation.setFocusEmulationEnabled":
+            assert params == {"enabled": True}
+            return {}
+        if method == "Page.navigate":
+            return {}
+        assert method == "Runtime.evaluate" and params["awaitPromise"]
+        assert "https://www.ebay.com" in params["expression"]
+        assert "&& document.hasFocus()" in params["expression"]
+        return {"result": {"value": {"attempted": True}}}
+
+    monkeypatch.setattr(background.time, "sleep", lambda t: None)
+    assert background._read_target(
+        send, "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456", "true", 0, draft_edit=True
+    )["attempted"]
+    assert calls[-1] == "Target.closeTarget" and calls.count("Runtime.evaluate") == 1
+
+
+def test_editor_limits_navigation_and_serializes_text(monkeypatch):
+    from ebay_plugin import background, draft_policies
+
+    def connect(profile, url, script, delay, *, draft_edit):
+        assert url == "https://www.ebay.com/sl/list?mode=AddItem&draft_id=123456"
+        assert 'u.searchParams.get("mode") === "AddItem"' in script
+        assert "save?.type !== 'button'" in script and "Save for later" in script
+        assert 'A \\"box\\"' in script
+        assert not draft_edit
+        return {"shipping_match": False}
+
+    monkeypatch.setattr(background, "_connect", connect)
+    for invalid in ["", "123456&mode=ReviseItem", "123456/path", "１２３４５６"]:
+        with pytest.raises(ValueError):
+            draft_policies.check("profile", invalid, "sku", "title", "Ground", "None", True)
+    assert not draft_policies.check("profile", "123456", "sku", 'A "box"', "Ground", "None", False)["shipping_match"]

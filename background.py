@@ -1,4 +1,4 @@
-"""Read a listing in an isolated, hidden target of an already running local Chrome."""
+"""Inspect eBay pages in an isolated, hidden target of an already running local Chrome."""
 
 from __future__ import annotations
 
@@ -36,15 +36,19 @@ def _endpoint(profile):
     raise ValueError("Browser lacks hidden tab support.")
 
 
-def _read_target(send, url, script, delay):
+def _read_target(send, url, script, delay, *, draft_edit=False):
     target = send("Target.createTarget", dict(url="about:blank", background=True, hidden=True))["targetId"]
     try:
         session = send("Target.attachToTarget", dict(targetId=target, flatten=True))["sessionId"]
+        if draft_edit:
+            # Simulate field focus only inside this new hidden target. Never activate a tab.
+            send("Emulation.setFocusEmulationEnabled", dict(enabled=True), session)
         if send("Page.navigate", dict(url=url), session).get("errorText"):
             raise ValueError("Listing navigation failed.")
         time.sleep(delay)
+        focus = "document.hasFocus()" if draft_edit else "!document.hasFocus()"
         expression = (
-            "location.origin === 'https://www.ebay.com' && !document.hasFocus() && "
+            f"location.origin === 'https://www.ebay.com' && {focus} && "
             f"document.readyState === 'complete' ? ({script}) : null"
         )
         if script == SCRIPT:
@@ -53,9 +57,16 @@ def _read_target(send, url, script, delay):
         empty = None
         until = time.monotonic() + 6
         while time.monotonic() < until:
-            result = send("Runtime.evaluate", dict(expression=expression, returnByValue=True), session)
+            result = send(
+                "Runtime.evaluate", dict(expression=expression, returnByValue=True, awaitPromise=True), session
+            )
+            if "exceptionDetails" in result:
+                raise ValueError("Hidden page evaluation failed.")
             page = result["result"].get("value")
             if isinstance(page, dict):
+                if draft_edit and page.get("attempted") is True:
+                    # Save for later navigates away. Leave time for the request before closing.
+                    time.sleep(4)
                 if script != SCRIPT or page.get("gate") or page.get("rows") or page.get("path") != "/sh/research":
                     return page
                 # Metrics load asynchronously. Preserve an empty page for the parser.
@@ -90,19 +101,24 @@ def locate_draft(profile, sku, title):
         const rows = [...document.querySelectorAll('tr, [role="row"]')];
         const norm = s => s.replace(/\s+/g,' ').trim();
         const [sku, title] = INPUT;
-        const contains = (row,s) => norm(row.innerText).includes(norm(s));
-        const named = rows.filter(r => contains(r,title));
-        const matches = named.filter(r => contains(r,sku));
+        const cell = (r,key) => norm(r.querySelector('td.shui-dt-column__'+key)?.innerText || '');
+        const named = rows.filter(r => cell(r,'title') === norm(title));
+        const matches = named.filter(r => cell(r,'listingSKU') === norm(sku));
         const info = {loaded:!!rows.length, titleMatches:named.length, matches:matches.length};
         if (matches.length === 1) {
             const row = matches[0];
-            info.hasPhoto = !!row.querySelector('img[src*=".ebayimg.com/images/"]');
+            info.hasPhoto = [...row.querySelectorAll('img')].some(i =>
+                /^https:\/\/i\.ebayimg\.com\/(?:images|00\/s)\//.test(i.src));
+            const ids = new Set();
             for (const link of row.querySelectorAll('a[href]')) {
                 const url = new URL(link.href);
-                if (url.origin !== location.origin) continue;
-                const id = url.searchParams.get('draftId');
-                if (/^[0-9]{5,22}$/.test(id)) info.draftId = id;
+                if (url.origin !== location.origin || url.searchParams.get('mode') !== 'AddItem') continue;
+                const key = url.pathname === '/sl/list' ? 'draft_id' :
+                            url.pathname === '/lstng' ? 'draftId' : null;
+                const id = key && url.searchParams.get(key);
+                if (/^[0-9]{5,22}$/.test(id)) ids.add(id);
             }
+            if (ids.size === 1) info.draftId = [...ids][0];
         }
         return info;
     })()""".replace("INPUT", json.dumps([sku, title]))
@@ -115,7 +131,7 @@ def locate_draft(profile, sku, title):
     return result
 
 
-def _connect(profile, url, script, delay):
+def _connect(profile, url, script, delay, *, draft_edit=False):
     port, path = _endpoint(profile)
     from websockets.sync.client import connect
 
@@ -142,4 +158,4 @@ def _connect(profile, url, script, delay):
                     return response["result"]
             raise TimeoutError("Browser did not respond.")
 
-        return _read_target(send, url, script, delay)
+        return _read_target(send, url, script, delay, draft_edit=draft_edit)
