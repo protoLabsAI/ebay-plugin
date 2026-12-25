@@ -43,6 +43,10 @@ only to asks. Compare item prices and delivered totals separately.
 
 ### Get a draft into Seller Hub
 
+Direct uploads use the draft-specific FX_DRAFT feed. Status also reads earlier FX_LISTING
+tasks. If processing failed, check the success count and any row errors before acting.
+A status check never repeats an upload.
+
 1. Confirm the item, condition, quantity, price basis and numeric US category ID. With
    Inventory installed, the agent can pull the item and photos, and save copy there.
    `ebay_prepare_listing` stages a fixed-price feed locally once it has the category ID.
@@ -275,7 +279,7 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |
 | `ebay_watch` | Save, check, pause, resume or remove watches. Review history, show alert cards and mark alerts read. |
-| `ebay_price_and_profit` | The one-call answer to *"what should I list this at?"* — sold comps run through fees and your costs. |
+| `ebay_price_and_profit` | Run public sold-page comparisons through fees and your costs. |
 | `ebay_price_check` | Median/quartile stats for an item. Sold by default; `sold=False` for asking prices. |
 | `ebay_net_proceeds` | Itemized fees, costs, net and margin for one sale. |
 | `ebay_breakeven` | The lowest price that doesn't lose money. |

@@ -14,6 +14,10 @@ the sold titles for the same condition, edition and quantity. Exclude ambiguous
 rows, lots, individual parts, preorder listings and alternatives. Report unit
 counts and dates. Seller Hub item averages are distinct from delivered prices.
 Compare the intended buyer total, including shipping and handling, against asks.
+Count offers by delivered total. Several offers can share a seller. Seller Hub
+rows show averages per listing, so never infer individual sale prices or
+quartiles from one row. Record the basis with unit and listing counts. If
+individual prices are unavailable, leave the observation quartiles blank.
 
 If one source fails, keep the other. On a plain HTTP 403 stop that search.
 Only ask for human verification if a challenge or sign-in page actually appeared.

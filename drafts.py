@@ -7,6 +7,7 @@ import html
 import io
 import re
 import sqlite3
+import zipfile
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -109,6 +110,46 @@ def _auth(client, cfg):
     return {"Authorization": "Bearer " + token, "X-EBAY-C-MARKETPLACE-ID": "EBAY_US"}
 
 
+def _row_errors(client, headers, task):
+    """Keep only error fields from our single-row result. Never echo the full upload."""
+    limit = 512 * 1024
+    try:
+        with client.stream("GET", f"{_TASKS}/{task}/download_result_file", headers=headers) as response:
+            if response.status_code != 200:
+                return []
+            data = bytearray()
+            for chunk in response.iter_bytes(16384):
+                data.extend(chunk)
+                if len(data) > limit:
+                    return []
+        if data.startswith(b"PK"):
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                files = [e for e in archive.infolist() if not e.is_dir()]
+                if len(files) != 1 or files[0].file_size > limit:
+                    return []
+                with archive.open(files[0]) as f:
+                    data = f.read(limit + 1)
+        text = data.decode("utf-8-sig", errors="replace")
+        lines = (line for line in text.splitlines() if line.strip() and not line.startswith("#"))
+        errors = []
+        for row in csv.DictReader(lines):
+            fields = {k.replace(" ", "").lower(): v.strip() for k, v in row.items() if k and v}
+            code = fields.get("errorcode", "")
+            message = fields.get("errormessage", "")
+            if code or message:
+                errors.append(dict(code=code[:80], message=message[:360]))
+            if len(errors) >= 3:
+                break
+        if not errors:
+            # File-level failures sometimes omit the CSV header.
+            match = re.search(r"\bBAF\.Error\.\d+\b", text)
+            if match:
+                errors.append(dict(code=match[0], message="File-level rejection. See Seller Hub Reports."))
+        return errors
+    except (httpx.HTTPError, OSError, ValueError, RuntimeError, zipfile.BadZipFile, csv.Error):
+        return []
+
+
 class Drafts:
     def __init__(self, path):
         self.path = Path(path).expanduser()
@@ -149,7 +190,7 @@ class Drafts:
                 headers = _auth(client, cfg)
                 if not task:
                     response = _response(
-                        client.post(_TASKS, headers=headers, json={"feedType": "FX_LISTING", "schemaVersion": "1.0"}),
+                        client.post(_TASKS, headers=headers, json={"feedType": "FX_DRAFT", "schemaVersion": "1.0"}),
                         {202},
                     )
                     path = urlsplit(response.headers.get("Location", "")).path
@@ -181,15 +222,19 @@ class Drafts:
                     }
                 response = _response(client.get(f"{_TASKS}/{task}", headers=headers), {200})
                 data = response.json()
-                if data.get("taskId") != task or data.get("feedType") != "FX_LISTING":
+                if data.get("taskId") != task or data.get("feedType") not in {"FX_DRAFT", "FX_LISTING"}:
                     raise SellerError("Unexpected eBay task response.")
                 status = data.get("status")
                 summary = data.get("uploadSummary") or {}
                 created = status == "COMPLETED" and summary.get("successCount") == 1 and not summary.get("failureCount")
+                failed = status in {"COMPLETED_WITH_ERROR", "FAILED", "ABORTED"} or bool(summary.get("failureCount"))
                 return {
                     **result,
-                    "ok": status not in {"COMPLETED_WITH_ERROR", "FAILED", "ABORTED"}
-                    and not summary.get("failureCount"),
+                    "ok": not failed,
+                    "success_count": summary.get("successCount"),
+                    "failure_count": summary.get("failureCount"),
+                    "feed_type": data["feedType"],
+                    "errors": _row_errors(client, headers, task) if failed else [],
                     "task_id": task,
                     "state": status,
                     "draft_created": created,

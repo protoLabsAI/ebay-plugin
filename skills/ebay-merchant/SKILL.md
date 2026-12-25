@@ -53,6 +53,8 @@ account. A seller can have active listings without a paid eBay Store subscriptio
    costs for a provisional draft when the operator delegated pricing. Never infer
    demand from asks. Continue drafting without optional photos or a claim of shrink wrap.
 3. Use `ebay_prepare_listing`. Supply a verified numeric US category_id to stage a draft.
+   Check any product codes, component counts and base sizes against item evidence
+   or a manufacturer source before including them. Omit unverified details.
    Leave uncertain condition IDs and photos for Seller Hub. Only send product images
    already approved for public display, never signed or local URLs. Keep fees, costs, bin,
    pricing evidence and operator notes out of buyer copy. Show title, description, quantity,
