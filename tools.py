@@ -1293,6 +1293,52 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
             return json.dumps(_failure(EbayError("Acquisition storage unavailable.", "storage")))
 
     @tool
+    def ebay_draft_audit(draft_ids: list[int]) -> str:
+        """Read-only duplicate check for up to eight local prepared IDs against Seller Hub and active listings.
+        Check before submission and after any failure. Partial coverage cannot establish absence.
+        Never resubmit a missing or conflicting draft. No live listings are edited."""
+        from .draft_audit import audit
+
+        try:
+            return json.dumps(audit(cfg, drafts.Drafts(_db_path()), draft_ids))
+        except Exception:
+            return json.dumps(
+                dict(
+                    ok=False, error="Draft audit incomplete. Check IDs, seller access and Seller Hub. Do not resubmit."
+                )
+            )
+
+    @tool
+    def ebay_draft_photos(draft_id: int, sku: str, photo_ids: list[str] | None = None, expected_count: int = -1) -> str:
+        """Inspect an existing submitted draft by local draft ID and exact Inventory SKU.
+        Omit photo_ids to read photo_count. To append approved direct Inventory photos in order,
+        supply their IDs and expected_count from the inspection. Requires a signed-in Seller Hub profile.
+        Preserves the original cover. Never recreate a draft or repeat an uncertain upload."""
+        from .draft_photos import photos
+
+        try:
+            return json.dumps(photos(cfg, drafts.Drafts(_db_path()), draft_id, sku, photo_ids or [], expected_count))
+        except ValueError as exc:
+            return json.dumps(dict(ok=False, error=str(exc), published=False))
+        except Exception:
+            return json.dumps(
+                dict(
+                    ok=False, error="Check the existing draft and Inventory. Do not repeat an upload.", published=False
+                )
+            )
+
+    @tool
+    def ebay_compare_listings(queries: list[str], title_terms: list[str] | None = None) -> str:
+        """Compare US fixed-price Browse asks across 2-3 search phrasings, optionally matching any title fragment.
+        Review comparison_image_url for contents only. Do not copy seller photos. Check coverage and own_excluded."""
+        from .comparison import competition, own_listings
+
+        try:
+            return json.dumps(competition(cfg, dict(queries=queries, title_terms=title_terms or []), own_listings))
+        except ValueError as exc:
+            return json.dumps(_failure(exc))
+
+    @tool
     def ebay_seller_draft(
         draft_id: int, action: str = "status", packed_oz: int = 0, package_inches: list[int] | None = None
     ) -> str:
@@ -1544,14 +1590,19 @@ def build_tools(cfg: dict, *, plugin_id="ebay", report_gap=None, save_media=None
         except (OSError, sqlite3.Error):
             return json.dumps(_failure(EbayError("Unable to read or write saved eBay watches.", "storage")))
 
+    from .revisions import revision_tools
     from .seller import Seller
     from .seller_tools import build_seller_tools
 
     return [
+        *revision_tools(cfg),
         *build_seller_tools(seller or Seller(cfg), _history, domain),
         ebay_acquisition,
         ebay_listing_research,
         ebay_upload_photos,
+        ebay_draft_audit,
+        ebay_draft_photos,
+        ebay_compare_listings,
         ebay_prepare_listing,
         ebay_seller_draft,
         ebay_find_deals,

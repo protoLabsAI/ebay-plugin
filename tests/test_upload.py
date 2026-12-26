@@ -42,7 +42,7 @@ def test_upload_returns_only_ordered_eps_links_and_reports_partial_failure(uploa
     assert all(x not in str(answer) for x in ("secret", "mockjpeg", "private details"))
 
 
-@pytest.mark.parametrize("query", ["?set_id=8800005007", "?token=private", ""])
+@pytest.mark.parametrize("query", ["?set_id=8800005007", "?set_id=880000500F", "?token=private", ""])
 def test_eps_public_image_parameter_and_resource_id(upload, monkeypatch, query):
     client = httpx.Client
     url = "https://i.ebayimg.com/00/s/example/$_1.JPG" + query

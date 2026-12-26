@@ -46,7 +46,11 @@ def inventory_photos(item_id, ids):
 
 
 def upload(cfg, item_id, ids):
-    photos = inventory_photos(item_id, ids)
+    return upload_selected(cfg, item_id, inventory_photos(item_id, ids))
+
+
+def upload_selected(cfg, item_id, photos):
+    """Send the exact bytes validated for this request."""
     urls = []
     image_ids = {}
     result = dict(ok=False, item_id=item_id, photo_urls=urls, image_ids=image_ids, attached=False, published=False)
@@ -74,7 +78,7 @@ def upload(cfg, item_id, ids):
                     not isinstance(url, str)
                     or not re.fullmatch(r"https://[a-zA-Z0-9.-]+\.ebayimg\.com/[^|\s]+", url)
                     or urlsplit(url).fragment
-                    or not re.fullmatch(r"(?:set_id=[0-9]+)?", urlsplit(url).query)
+                    or not re.fullmatch(r"(?:set_id=[0-9a-fA-F]{1,32})?", urlsplit(url).query)
                 ):
                     raise SellerError("eBay accepted the image but returned an unsupported URL. Do not upload again.")
                 urls.append(url)

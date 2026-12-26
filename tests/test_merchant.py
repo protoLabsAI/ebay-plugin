@@ -343,12 +343,21 @@ def test_policy_actions_require_confirmed_draft_and_verify_by_reopening(api, mon
         assert (profile, sku, title) == ("profile", _DRAFT["sku"], _DRAFT["title"])
         return {"matches": 1, "draftId": "123456"}
 
-    def editor(profile, ref, sku, title, shipping, returns, apply, postal, place, packed):
+    def editor(profile, ref, sku, title, shipping, returns, apply, postal, place, packed, **kwargs):
         assert (ref, shipping, returns) == ("123456", "Ground", "No returns")
-        calls.append(apply)
+        calls.append(kwargs.get("mode", "settings") if apply else "read")
         if apply:
             return {"attempted": True}
-        return {"shipping_match": True, "return_match": True}
+        return dict(
+            shipping_available=True,
+            return_available=True,
+            shipping_match="shipping" in calls,
+            return_match="settings" in calls,
+            price_in_editor="19.99",
+            price_match=kwargs["price"] == "19.99",
+            fixed_price=True,
+            quantity_match=True,
+        )
 
     monkeypatch.setattr(background, "locate_draft", locate)
     monkeypatch.setattr(draft_policies, "check", editor)
@@ -372,11 +381,14 @@ def test_policy_actions_require_confirmed_draft_and_verify_by_reopening(api, mon
         return
     assert "apply_policies" in status["next_step"]
     assert result["ok"] and result["policies_verified"] and not result["published"]
-    assert calls == [True, False]
-    assert run("verify_policies")["policies_verified"] and calls == [True, False, False]
+    assert calls == ["read", "settings", "read", "shipping", "read"]
+    assert run("verify_policies")["policies_verified"] and calls[-2:] == ["read", "read"]
 
 
-@pytest.mark.parametrize("failure", ["missing", "duplicate", "conflict", "unsaved", "timeout", "partial"])
+@pytest.mark.parametrize(
+    "failure",
+    ["missing", "duplicate", "conflict", "unsaved", "timeout", "partial", "missing_shipping", "missing_return"],
+)
 def test_policy_failure_never_reports_verified(monkeypatch, failure):
     from ebay_plugin import background, draft_policies
 
@@ -387,13 +399,21 @@ def test_policy_failure_never_reports_verified(monkeypatch, failure):
     monkeypatch.setattr(background, "locate_draft", lambda *a: match)
     calls = []
 
-    def editor(*args):
+    def editor(*args, **kwargs):
         calls.append(args[6])
         if failure == "timeout":
             raise TimeoutError("private error")
         if failure == "conflict":
             return {"error": "Conflict", "conflict": True}
-        return {"shipping_match": True, "return_match": args[6]}
+        return dict(
+            shipping_match=False,
+            shipping_available=failure != "missing_shipping",
+            return_available=failure != "missing_return",
+            return_match=args[6],
+            price_in_editor="21.00",
+            fixed_price=True,
+            quantity_match=True,
+        )
 
     monkeypatch.setattr(draft_policies, "check", editor)
     result = draft_policies.reconcile(cfg, "sku", "title", True)
@@ -401,9 +421,9 @@ def test_policy_failure_never_reports_verified(monkeypatch, failure):
     if failure in ("partial", "missing", "duplicate"):
         assert calls == []
     elif failure == "unsaved":
-        assert calls == [True, False]
+        assert calls == [False, True, False]
     else:
-        assert calls == [True]
+        assert calls == [False]
 
 
 @pytest.mark.parametrize("weight, dims", [(1, None), (0, [1, 2, 3]), (4, [1, 2]), (4, [1, 2, 0]), (-2, [1, 2, 3])])
@@ -419,7 +439,7 @@ def test_reopened_draft_must_match_origin_and_package(monkeypatch, postal, packa
     monkeypatch.setattr(background, "locate_draft", lambda *a: {"matches": 1, "draftId": "123456"})
     calls = []
 
-    def editor(*args):
+    def editor(*args, **kwargs):
         calls.append(args[6])
         assert args[7:] == ("02111", "Boston, MA", [2, 4, 15, 8, 4])
         return dict(shipping_match=True, return_match=True, ship_from_verified=postal, package_verified=package_ok)
@@ -437,3 +457,112 @@ def test_reopened_draft_must_match_origin_and_package(monkeypatch, postal, packa
         assert result["packed_oz"] == 36 and result["package_inches"] == [15, 8, 4]
     else:
         assert result["error"] and "packed_oz" not in result
+
+
+@pytest.mark.parametrize("outcome", ["stale", "changed_cover", "partial", "ok", "refusal"])
+def test_append_to_existing_gallery_requires_reopened_originals(monkeypatch, tmp_path, outcome):
+    import sqlite3
+    from contextlib import closing
+
+    from ebay_plugin import background, draft_policies, listing_photos
+
+    path = tmp_path / "test.db"
+    call = _build(dict(profile="test", history_db=str(path)))
+    draft = call("prepare_listing", **_DRAFT)["draft_id"]
+    changes = []
+    ids = ["a" * 32, "b" * 32]
+    gallery = ["cover"]
+
+    def editor(*args, **kw):
+        if args[6]:
+            assert kw["old_photos"] == gallery and kw["mode"] == "photo"
+            if outcome == "refusal":
+                return dict(error="Gallery changed. No upload.", upload_started=False)
+            changes.append(kw["image"])
+            if outcome == "partial" and len(changes) == 2:
+                raise TimeoutError()
+            gallery.append(f"pic{len(changes)}")
+            if outcome == "changed_cover":
+                gallery.reverse()
+            return {"attempted": True}
+        return dict(
+            gallery=gallery.copy(),
+            photo_count=len(gallery),
+            price_in_editor="25.00",
+            fixed_price=True,
+            quantity_match=True,
+        )
+
+    monkeypatch.setattr(background, "locate_draft", lambda *a: dict(matches=1, draftId="123456"))
+    monkeypatch.setattr(draft_policies, "check", editor)
+    monkeypatch.setattr(
+        listing_photos, "inventory_photos", lambda sku, selected: [(pid, pid.encode(), "image/png") for pid in selected]
+    )
+
+    def upload(**opts):
+        return call("draft_photos", draft_id=draft, sku=_DRAFT["sku"], **opts)
+
+    assert not upload()["ok"]
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("UPDATE seller_drafts SET task='sent' WHERE id=?", (draft,))
+    assert upload()["photo_count"] == 1 and not changes
+    result = upload(photo_ids=ids, expected_count=0 if outcome == "stale" else 1)
+    if outcome == "refusal":
+        assert result["error"] == "Gallery changed. No upload." and not changes
+        outcome = "ok"
+        result = upload(photo_ids=ids, expected_count=1)
+    assert result["ok"] == (outcome == "ok")
+    assert result["verified_photo_ids"] == ids[: {"ok": 2, "partial": 1}.get(outcome, 0)]
+    assert len(changes) == {"ok": 2, "partial": 2, "changed_cover": 1, "stale": 0}[outcome]
+    if outcome == "ok":
+        assert not upload(photo_ids=ids, expected_count=3)["ok"] and len(changes) == 2
+
+
+def test_competition_includes_only_ebay_reference_images(monkeypatch):
+    from unittest.mock import Mock
+
+    from ebay_plugin import browse, comparison
+
+    url = "https://i.ebayimg.com/images/g/aBc~123/s-l225.jpg"
+    rows = [
+        dict(
+            itemId=f"v1|{i}|0",
+            title="Sample",
+            buyingOptions=["FIXED_PRICE"],
+            price=dict(currency="USD", value="2.50"),
+            itemLocation=dict(country="US"),
+            image=photo,
+        )
+        for i, photo in enumerate([dict(imageUrl=url), None, dict(imageUrl=url.replace(".com/", ".com.example/"))], 1)
+    ]
+    client = Mock(enabled=True)
+    client._search.return_value = rows, len(rows)
+    monkeypatch.setattr(browse, "Browse", lambda cfg: client)
+    monkeypatch.setattr(comparison, "own_listings", lambda cfg: [])
+    result = _build()("compare_listings", queries=["example", "sample"])
+    assert [r.get("comparison_image_url") for r in result["matches"]] == [url, None, None]
+
+
+@pytest.mark.parametrize(
+    "problem,state",
+    [
+        ("none", "prepared"),
+        ("live", "active_or_title_conflict"),
+        ("partial", "partial_folder"),
+        ("duplicate", "identity_conflict"),
+    ],
+)
+def test_audit_never_clears_partial_or_conflicting_drafts(monkeypatch, tmp_path, problem, state):
+    from ebay_plugin import background, comparison
+
+    call = _build({"history_db": str(tmp_path / "audit.db")})
+    number = call("prepare_listing", **_DRAFT)["draft_id"]
+    row = dict(sku="kit-1", title="Other", item_id="123")
+    monkeypatch.setattr(comparison, "own_listings", lambda cfg: [row] if problem == "live" else [])
+    monkeypatch.setattr(
+        background,
+        "_connect",
+        lambda *a: dict(complete=problem != "partial", rows=[row] if problem == "duplicate" else []),
+    )
+    result = call("draft_audit", draft_ids=[number])["drafts"][0]
+    assert result["state"] == state and result["can_submit"] == (problem == "none")
