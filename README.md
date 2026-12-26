@@ -1,8 +1,30 @@
 # eBay Merchant for protoAgent
 
 Prepare unpublished US Seller Hub drafts, check prices against sold listings, estimate
-profit, and watch for Buy It Now deals. The plugin never publishes, reprices, bids, buys,
+profit, and watch for Buy It Now deals. Live revisions require separate opt-in and approval. The plugin never publishes, bids, buys,
 contacts buyers or changes orders.
+
+## Existing drafts and live listings
+
+- Compare US offers with `ebay_compare_listings`. Use two or three query variants and
+  check matching titles, shipping coverage and reference images before drawing conclusions.
+- With a running signed-in US Seller Hub profile, use `ebay_draft_audit` on prepared
+  IDs before submitting. It checks local submissions, active listings, feed status and
+  the draft folder. A partial page cannot establish absence. Never resubmit on a timeout.
+- For photos arriving later, inspect the existing submitted draft with `ebay_draft_photos`.
+  Supply the same local ID and Inventory SKU, the observed count and selected direct
+  Inventory JPEG or PNG IDs. Each upload is verified after reopening. An uncertain
+  attempt stops the batch. Check the saved gallery before taking further action.
+- For a published item, ask for a preview with its numeric eBay ID. To make edits,
+  enable **Allow approved live listing revisions** in eBay Merchant settings and restart
+  the agent. Review the one-time approval in chat. Previews expire after 15 minutes.
+  Only your own active US fixed-price items without variations or SKU tracking qualify.
+  Supported edits include title, plain-text description replacement, filling a blank SKU,
+  USD price, paired Best Offer thresholds and adding approved photos to an eBay-hosted
+  gallery. A new cover preserves the old photos. Match the Inventory item by SKU or
+  the saved listing link. Price changes with existing offer thresholds require manual review.
+  eBay can restrict revisions. Check the readback and never retry an uncertain write.
+  See [eBay's revision reference](https://developer.ebay.com/devzone/xml/docs/reference/ebay/ReviseFixedPriceItem.html).
 
 ## Start here
 
@@ -81,7 +103,8 @@ A status check never repeats an upload.
    confirmed FX_DRAFT upload with `apply_policies`. This needs your signed-in US eBay
    browser profile already running. In a hidden tab it checks the first page of Drafts
    for a unique SKU and title, confirms the draft in the editor, and fills blank
-   selections. It leaves conflicting values alone. A fresh read checks both names.
+   selections. It fills a blank price from the staged row and preserves a manual one.
+   Returns and origin are saved and checked before shipping. A fresh read checks both names.
    Use `verify_policies` for a read-only check. If either step fails, review both
    fields in the existing draft. Never upload a second copy to correct them.
 5. Review [Seller Hub Drafts](https://www.ebay.com/sh/lst/drafts). Check the policy terms,
@@ -393,6 +416,8 @@ provided for sales taken *outside* eBay.
 ```bash
 pip install -r requirements-dev.txt
 pytest -q          # no live seller, protoAgent host or browser required
+# Optional browser fixture from the protoAgent checkout with Playwright installed
+node ../ebay-plugin/tests/draft-editor.cjs
 ruff check . && ruff format --check .
 ```
 

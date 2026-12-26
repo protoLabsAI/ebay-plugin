@@ -37,6 +37,12 @@ Use this only when the instance's default stores cover your eBay data. Run the m
 4. Check runtime warnings. Possible matches move to `flagged/` and stay there even if the source data changes. Incomplete notices stay in `review/`. If a required store is missing, corrupt, unreadable, unsupported, over 128 MiB or linked outside the tree, the scan stops before clearing notices. The plugin reports notices still waiting after 15 minutes. Investigate the job and review manually if necessary.
 5. For each held notice, confirm whether the account is associated with stored data and complete any required cleanup across affected stores and backups. Remove the individual private notice only after resolving it. The script removes only full verified notices without a match. It never edits the underlying records. The local `audit.json` contains cumulative automatic clearance and flag counts and a scan timestamp. Counts measure dispositions, not unique accounts.
 
+### If verified notices keep accumulating
+
+Compare the time in `account-deletion/audit.json` with the oldest pending notice. The receiver polls separately from the scheduled checker. A growing queue with an unchanged scan time can mean the checker is failing. Run the scheduler's exact interpreter and script without `--apply` to check coverage. If the scheduler uses a private copy of `screen.py`, updating the plugin alone leaves that copy unchanged.
+
+The checker scans `ebay/quick-list/` recursively and reads UTF-8 Python and JavaScript helpers as text. Keep browser profiles and unrelated tools outside the eBay store. Other unexpected directories directly under `ebay/`, unsupported files and symlinks stop screening. After repair, verify that a scheduled run advances the audit with pending notices and check Merchant's warnings after its next poll.
+
 ## Testing
 
 Use Wrangler local mode with dummy values and run the smoke check in another terminal from this directory. This exercises challenge validation, access control, duplicate handling and removal with synthetic data. The plugin tests exercise signature verification and retry behavior without credentials.

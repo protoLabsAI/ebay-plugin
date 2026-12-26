@@ -46,7 +46,11 @@ def inventory_photos(item_id, ids):
 
 
 def upload(cfg, item_id, ids):
-    photos = inventory_photos(item_id, ids)
+    return upload_selected(cfg, item_id, inventory_photos(item_id, ids))
+
+
+def upload_selected(cfg, item_id, photos):
+    """Send the exact bytes validated for this request."""
     urls = []
     image_ids = {}
     result = dict(ok=False, item_id=item_id, photo_urls=urls, image_ids=image_ids, attached=False, published=False)

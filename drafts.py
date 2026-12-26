@@ -248,7 +248,15 @@ class Drafts:
                     return dict(result, ok=False, task_id=task, error="Policies require a confirmed FX_DRAFT upload.")
                 if policy_action:
                     record = list(csv.reader(io.StringIO(content.decode("utf-8"))))[-1]
-                    check = draft_policies.reconcile(cfg, record[1], record[3], action == "apply_policies", packed)
+                    check = draft_policies.reconcile(
+                        cfg,
+                        record[1],
+                        record[3],
+                        action == "apply_policies",
+                        packed,
+                        price=record[9],
+                        quantity=record[8],
+                    )
                     return dict(
                         result,
                         task_id=task,

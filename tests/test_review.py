@@ -181,3 +181,47 @@ def test_active_screening_defers_delivery_without_reporting_an_ebay_error(agent,
     finally:
         lock.close()
     assert relay.status() is None
+
+
+def test_quick_list_helpers_are_screened_without_executing_them(agent, monkeypatch):
+    paths, relay = agent
+    root = relay.root
+    helpers = root.parent / "quick-list"
+    helpers.mkdir()
+    (helpers / ".lock").touch()
+    (helpers / "finish.py").write_text("raise RuntimeError('stable-1-key')")
+    nested = helpers / "scripts"
+    nested.mkdir()
+    script = nested / "test-editor.cjs"
+    script.write_text("throw Error('shop.2.name')")
+    for n in (1, 2, 3):
+        relay._save(receipt(n))
+
+    def run():
+        return review.screen(root, review.sources(paths.instance_root, {}, {}))
+
+    unsafe = nested / "other.py"
+    unsafe.symlink_to(root / "relay.json")
+    with pytest.raises(review.Incomplete):
+        run()
+    unsafe.unlink()
+    unsafe.write_bytes(b"\0binary")
+    with pytest.raises(review.Incomplete):
+        run()
+    unsafe.unlink()
+    original = review.classify
+
+    def change(folder, files):
+        result = original(folder, files)
+        script.write_text("modified during scan")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(review, "classify", change)
+        with pytest.raises(review.Incomplete):
+            run()
+    assert len(list((root / "review").glob("*.json"))) == 3
+    script.write_text("throw Error('shop.2.name')")
+    assert run() == (2, 0)
+    assert not list((root / "review").glob("*.json"))
+    assert json.loads((root / "audit.json").read_text())["cleared"] == 1

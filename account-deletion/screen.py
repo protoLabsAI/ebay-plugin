@@ -91,6 +91,24 @@ def present(p):
     return True
 
 
+def _ebay_files(ebay):
+    if ebay.is_symlink():
+        raise Incomplete()
+    for path in ebay.iterdir():
+        if path.name == "account-deletion":
+            continue
+        if path.is_symlink():
+            raise Incomplete()
+        if path.is_file():
+            yield path
+        elif path.name == "quick-list" and path.is_dir():
+            # Local listing helpers can contain saved values. Never execute them.
+            yield from _files(path)
+        else:
+            # Do not descend into arbitrary directories such as browser profiles.
+            raise Incomplete()
+
+
 def sources(base, cfg, inventory):
     """Discover only this agent's designated records. Refuse external locations."""
     market = base / "marketplace"
@@ -114,14 +132,7 @@ def sources(base, cfg, inventory):
         folder = base / name
         if present(folder):
             files.update(_files(folder))
-    if ebay.is_symlink():
-        raise Incomplete()
-    for p in ebay.iterdir():
-        if p.name == "account-deletion":
-            continue
-        if p.is_symlink() or not p.is_file():
-            raise Incomplete()
-        files.add(p)
+    files.update(_ebay_files(ebay))
     for p in base.iterdir():
         if p.name.startswith("agent.log") or p.name.endswith((".db", ".sqlite", ".sqlite3")) or ".db." in p.name:
             if p.is_symlink() or not p.is_file():
@@ -177,6 +188,13 @@ def _contents(path):
         return
     if name.endswith((".db", ".sqlite", ".sqlite3")) or ".db." in name:
         raise Incomplete()
+    if path.suffix.lower() in {".py", ".js", ".cjs", ".mjs"}:
+        data = path.read_bytes()
+        data.decode("utf8")
+        if b"\0" in data:
+            raise Incomplete()
+        yield data
+        return
     if path.suffix.lower() not in _TEXT and not name.startswith("agent.log") and path.suffix:
         raise Incomplete()
     data = path.read_bytes()
@@ -320,8 +338,9 @@ def screen(root, files, *, config_path=None, config_bytes=None):
         for store in stores:
             if not present(store):
                 continue
-            for path in store.iterdir():
-                if path.name == "account-deletion" or path.name.endswith("-shm"):
+            paths = _ebay_files(store) if store == root.parent else store.iterdir()
+            for path in paths:
+                if path.name.endswith("-shm"):
                     continue
                 meta = path.lstat()
                 if path.name.endswith("-wal") and not meta.st_size:
@@ -330,6 +349,9 @@ def screen(root, files, *, config_path=None, config_bytes=None):
         return state
 
     before = snapshot()
+    # A helper created after source discovery must wait for a fresh scan.
+    if any(path.is_relative_to(root.parent) and path not in files for path in before):
+        raise Incomplete()
     cleared, matched, invalid = classify(review, files)
     if before != snapshot():
         raise Incomplete()

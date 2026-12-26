@@ -1,11 +1,11 @@
 id: ebay
 name: eBay Merchant
-version: 0.12.0
+version: 0.13.0
 description: >-
   Read your own listings, sales and earnings natively. Create unpublished US Seller Hub drafts, compare sold prices, estimate net proceeds,
   find Buy It Now offers and monitor saved searches. Optional production Browse API credentials
   let deal checks run without a browser. Direct drafts require seller OAuth. Sold comparisons, Amazon prices and keyless searches
-  use agent-browser with a persistent signed-in profile. Never publishes, bids or buys.
+  use agent-browser with a persistent signed-in profile. Optional approved revisions of existing fixed-price items. Never publishes, bids or buys.
 enabled: false
 repository: https://github.com/protoLabsAI/ebay-plugin
 min_protoagent_version: "0.148.0"
@@ -17,6 +17,7 @@ config:
   seller_token: ""
   seller_refresh: false
   seller_sync: false
+  allow_live_revisions: false
   draft_shipping_policy: ""
   draft_return_policy: ""
   draft_ship_from_zip: ""
@@ -89,6 +90,7 @@ settings:
   - { key: draft_ship_from_city, label: "Draft ship-from city and state", type: string, description: "City, ST for that ZIP when eBay leaves it blank." }
   - { key: draft_shipping_policy, label: "Draft shipping policy", type: string, description: "Exact US shipping business policy name. Set both draft policies to fill blank fields after an approved draft upload." }
   - { key: draft_return_policy, label: "Draft return policy", type: string, description: "Exact US return business policy name. Requires an already running signed-in eBay profile." }
+  - { key: allow_live_revisions, label: "Allow approved live listing revisions", type: bool, description: "Offer a one-time approval for changes to an existing US fixed-price item. Preview is read-only. No new publication." }
   - { key: seller_sync, label: "Sync my seller account", type: bool, description: "Read active listings, recent orders and available Finances data every 30 minutes. Keep a local snapshot without buyer details. No eBay listing or Inventory edits." }
   - { key: use_browse, label: "Use Browse API", type: bool, description: "Use production Browse access for deals and watches. Leave off for browser searches, even if App ID and Cert ID are configured for the seller account." }
   - { key: delivery_zip, label: "Delivery ZIP", type: string, description: "Optional US ZIP for Browse API shipping estimates." }
