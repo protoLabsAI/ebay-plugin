@@ -1,6 +1,8 @@
 """Exercise the live revision boundary with an in-memory Trading endpoint."""
 
 import json
+import sys
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import httpx
@@ -61,7 +63,23 @@ def account(monkeypatch):
 
     client = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(respond), **kw))
-    monkeypatch.setattr(revisions, "_approved", lambda plan: state["approved"])
+    state["cards"] = []
+
+    def interrupt(card):
+        state["cards"].append(card)
+        return {"approved": state["approved"]}
+
+    monkeypatch.setitem(sys.modules, "langgraph.types", SimpleNamespace(interrupt=interrupt))
+    monkeypatch.setitem(
+        sys.modules,
+        "graph.middleware.request_context",
+        SimpleNamespace(caller_may_approve=lambda: state.get("local", True)),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "graph.unattended_policy",
+        SimpleNamespace(is_unattended_turn=lambda: state.get("unattended", False)),
+    )
     monkeypatch.setattr(revisions.seller, "_local_index", lambda: None)
     monkeypatch.setattr(
         revisions.listing_photos, "inventory_photos", lambda sku, ids: [(ids[0], b"data", "image/jpeg")]
@@ -83,6 +101,8 @@ def test_new_cover_retains_existing_photos_and_never_replays(account):
     plan = preview(inventory_id="SKU", photo_ids=["b" * 32], make_cover=True)
     assert not state.get("hosted") and not state["changes"]
     assert apply(plan["preview_id"])["verified"]
+    assert len(state["cards"]) == 1 and state["cards"][0]["session_allow"] is False
+    assert json.loads(state["cards"][0]["detail"])["position"] == "new cover"
     assert state["images"] == ["new", "old"]
     assert not apply(plan["preview_id"])["ok"]
     assert len(state["changes"]) == 1
@@ -139,3 +159,13 @@ def test_best_offer_replaces_only_requested_fields(account):
     assert item.findtext("BestOfferDetails/BestOfferEnabled") == "true"
     assert item.findtext("ListingDetails/MinimumBestOfferPrice") == "28.00"
     assert item.findtext("ListingDetails/BestOfferAutoAcceptPrice") == "32.00"
+
+
+@pytest.mark.parametrize("gate", ["absent", "unattended", "remote"])
+def test_approval_unavailable_blocks_live_change(account, gate, monkeypatch):
+    state, preview, apply = account
+    if gate == "absent":
+        monkeypatch.setitem(sys.modules, "langgraph.types", None)
+    state.update(local=gate != "remote", unattended=gate == "unattended")
+    result = apply(preview(price=22)["preview_id"])
+    assert not result["ok"] and not state["cards"] and not state["changes"]

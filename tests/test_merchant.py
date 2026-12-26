@@ -349,6 +349,8 @@ def test_policy_actions_require_confirmed_draft_and_verify_by_reopening(api, mon
         if apply:
             return {"attempted": True}
         return dict(
+            shipping_available=True,
+            return_available=True,
             shipping_match="shipping" in calls,
             return_match="settings" in calls,
             price_in_editor="19.99",
@@ -383,7 +385,10 @@ def test_policy_actions_require_confirmed_draft_and_verify_by_reopening(api, mon
     assert run("verify_policies")["policies_verified"] and calls[-2:] == ["read", "read"]
 
 
-@pytest.mark.parametrize("failure", ["missing", "duplicate", "conflict", "unsaved", "timeout", "partial"])
+@pytest.mark.parametrize(
+    "failure",
+    ["missing", "duplicate", "conflict", "unsaved", "timeout", "partial", "missing_shipping", "missing_return"],
+)
 def test_policy_failure_never_reports_verified(monkeypatch, failure):
     from ebay_plugin import background, draft_policies
 
@@ -401,7 +406,13 @@ def test_policy_failure_never_reports_verified(monkeypatch, failure):
         if failure == "conflict":
             return {"error": "Conflict", "conflict": True}
         return dict(
-            shipping_match=True, return_match=args[6], price_in_editor="21.00", fixed_price=True, quantity_match=True
+            shipping_match=False,
+            shipping_available=failure != "missing_shipping",
+            return_available=failure != "missing_return",
+            return_match=args[6],
+            price_in_editor="21.00",
+            fixed_price=True,
+            quantity_match=True,
         )
 
     monkeypatch.setattr(draft_policies, "check", editor)
@@ -448,7 +459,7 @@ def test_reopened_draft_must_match_origin_and_package(monkeypatch, postal, packa
         assert result["error"] and "packed_oz" not in result
 
 
-@pytest.mark.parametrize("outcome", ["stale", "changed_cover", "partial", "ok"])
+@pytest.mark.parametrize("outcome", ["stale", "changed_cover", "partial", "ok", "refusal"])
 def test_append_to_existing_gallery_requires_reopened_originals(monkeypatch, tmp_path, outcome):
     import sqlite3
     from contextlib import closing
@@ -465,6 +476,8 @@ def test_append_to_existing_gallery_requires_reopened_originals(monkeypatch, tmp
     def editor(*args, **kw):
         if args[6]:
             assert kw["old_photos"] == gallery and kw["mode"] == "photo"
+            if outcome == "refusal":
+                return dict(error="Gallery changed. No upload.", upload_started=False)
             changes.append(kw["image"])
             if outcome == "partial" and len(changes) == 2:
                 raise TimeoutError()
@@ -494,6 +507,10 @@ def test_append_to_existing_gallery_requires_reopened_originals(monkeypatch, tmp
         db.execute("UPDATE seller_drafts SET task='sent' WHERE id=?", (draft,))
     assert upload()["photo_count"] == 1 and not changes
     result = upload(photo_ids=ids, expected_count=0 if outcome == "stale" else 1)
+    if outcome == "refusal":
+        assert result["error"] == "Gallery changed. No upload." and not changes
+        outcome = "ok"
+        result = upload(photo_ids=ids, expected_count=1)
     assert result["ok"] == (outcome == "ok")
     assert result["verified_photo_ids"] == ids[: {"ok": 2, "partial": 1}.get(outcome, 0)]
     assert len(changes) == {"ok": 2, "partial": 2, "changed_cover": 1, "stale": 0}[outcome]

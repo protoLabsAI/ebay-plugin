@@ -284,6 +284,7 @@ in your agent's `config/langgraph-config.yaml`. The three credentials are stored
 | `draft_return_policy` | blank | Settings | Exact return policy name, without the listing count. |
 | `draft_ship_from_zip` | blank | Settings | Five-digit US origin ZIP for draft shipping. |
 | `draft_ship_from_city` | blank | Settings | City and state as displayed in Seller Hub for the origin ZIP. |
+| `allow_live_revisions` | `false` | Settings | Enable one-use approval cards for proposed revisions of owned active fixed-price listings. |
 | `seller_sync` | `false` | Settings | Read your listings, orders and earnings every 30 minutes while the agent runs. |
 | `deletion_auto_review` | `false` | Settings | Let the separate local screening job clear verified account-deletion notices that match nothing. See [account deletion](account-deletion/README.md). |
 | `use_browse` | `false` | Settings | Search deals and watches through eBay's Browse API instead of the browser. |
@@ -321,6 +322,11 @@ Seller reports, drafts and the Browse API cover US eBay only.
 | `ebay_saved_comps` | Local keyword search of past marketplace sold comparisons. |
 | `ebay_prepare_listing` | Prepare the listing, check missing details and stage a local draft for a confirmed US category. |
 | `ebay_upload_photos` | Host selected direct item photos on eBay for use in new drafts. |
+| `ebay_draft_audit` | Compare prepared IDs with active listings, the draft folder and feed status. |
+| `ebay_draft_photos` | Inspect or append selected direct Inventory photos and verify the reopened draft. |
+| `ebay_compare_listings` | Compare US asking prices, coverage and image references across queries. |
+| `ebay_preview_revision` | Preview proposed changes to an existing active listing without sending them. |
+| `ebay_apply_revision` | Request one-time approval for a live revision and verify saved values. Requires opt-in. |
 | `ebay_seller_draft` | Submit, check or export the unpublished draft. Fill and verify configured shipping and return policies. Use locate for a read-only title and SKU check on the first page of Seller Hub drafts in an already running profile. |
 | `ebay_acquisition` | [Compare sealed boxes and splits or estimate a collection offer](#box-values-and-appraisals) using reviewed sold listings. |
 | `ebay_find_deals` | Rank current offers by item price plus delivery. |

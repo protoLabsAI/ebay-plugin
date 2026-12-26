@@ -67,6 +67,11 @@ def photos(cfg, store, draft_id, sku, ids, expected):
                 attempt = draft_policies.check(
                     *args, True, mode="photo", price=price, quantity=record[8], keep=True, image=image, old_photos=old
                 )
+                if attempt.get("error") and attempt.get("upload_started") is False and not attempt.get("attempted"):
+                    # Only a positive pre-dispatch refusal releases a claim. Timeouts remain claimed.
+                    with closing(sqlite3.connect(store.path)) as db, db:
+                        db.execute("DELETE FROM draft_photo_attempts WHERE ref=? AND photo=?", (ref, pid))
+                    return dict(result, error=attempt["error"], upload_started=False)
                 info = read()
             except Exception:
                 return dict(result, error="Upload uncertain. Inspect the same draft. Do not retry.")

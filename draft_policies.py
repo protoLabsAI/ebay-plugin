@@ -28,7 +28,9 @@ _EDITOR = r"""(async () => {
         }
         return false;
     };
-    if (!valid()) return {error:"Could not confirm the unpublished draft in the editor."};
+    let uploadStarted=false;
+    const stop=error=>mode==='photo' ? {error,upload_started:uploadStarted} : {error};
+    if (!valid()) return stop("Could not confirm the unpublished draft in the editor.");
     const clean = s => norm(s).replace(/ \(\d[\d,]* listings?\)$/i,'');
     function field(name, wanted) {
         const control = input(name);
@@ -125,7 +127,6 @@ _EDITOR = r"""(async () => {
         price_in_editor:readPrice()??null, price_match:matches(), quantity_match:qty(),
         fixed_price:fixed(),shipping_policy:ship().control?.value??null, return_policy:ret().control?.value??null
     });
-    const stop=error=>({error});
     if(apply && (!fixed() || !qty()))return stop('Check Buy It Now and quantity first.');
     if(apply && (readPrice()!=='' || requireExisting) && !matches())return stop('Existing or unavailable item price. Review without overwriting.');
     if(mode==='photo'){
@@ -141,6 +142,7 @@ _EDITOR = r"""(async () => {
         const transfer=new DataTransfer();
         transfer.items.add(new File([bytes],"photo."+ext,{type:ext==="jpg"?"image/jpeg":"image/png"}));
         const file=uploader();
+        uploadStarted=true;
         file.files=transfer.files;
         file.dispatchEvent(new Event("change",{bubbles:true}));
         for(let i=0;i<28 && valid() && photoCount()!==oldPhotos.length+1;i++)await pause(200);
@@ -290,6 +292,9 @@ def reconcile(cfg, sku, title, apply, packed=None, *, price="", quantity=""):
                 or not result.get("fixed_price")
             ):
                 return {**result, "error": "Review draft identity, quantity, price format and policy conflicts."}
+            for field in ("shipping", "return"):
+                if not result.get(field + "_match") and not result.get(field + "_available"):
+                    return {**result, "error": f"Check the configured {field} policy before editing this draft."}
             # Preserve an operator price even when it differs from the staged price.
             saved = result.get("price_in_editor")
             price = saved or price

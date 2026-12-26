@@ -34,8 +34,7 @@ TABLE = r"""(async()=>{
 })()"""
 
 
-def key(s):
-    return " ".join(s.split()).casefold()
+key = comparison.key
 
 
 def local_rows(path):
