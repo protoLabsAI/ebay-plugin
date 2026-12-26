@@ -42,7 +42,11 @@ _MONEY = {
     "accept_cents": "ListingDetails/BestOfferAutoAcceptPrice",
     "minimum_cents": "ListingDetails/MinimumBestOfferPrice",
 }
-_PHOTO = re.compile(r"https://i\.ebayimg\.com/images/g/([a-zA-Z0-9_~-]+)/[a-zA-Z0-9_.~-]+(?:\?set_id=\d+)?")
+# GetItem and the Media API can return different size paths for the same EPS image.
+_PHOTO = re.compile(
+    r"https://i\.ebayimg\.com/(?:images/g/|00/s/[a-zA-Z0-9_+=-]+/z/)"
+    r"([a-zA-Z0-9_~-]+)/[a-zA-Z0-9_.$~-]+(?:\?set_id=[a-fA-F0-9]{1,32})?"
+)
 
 
 def _read(client, token, item_id):

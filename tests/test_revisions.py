@@ -35,7 +35,10 @@ def account(monkeypatch):
             <TotalNumberOfPages>1</TotalNumberOfPages></PaginationResult>
             <ItemArray><Item><ItemID>{owner}</ItemID></Item></ItemArray></ActiveList>"""
         elif method == "GetItem":
-            pics = "".join(f"<PictureURL>{BASE}{i}/s-l500.jpg</PictureURL>" for i in state["images"])
+            pics = "".join(
+                f"<PictureURL>https://i.ebayimg.com/00/s/example/z/{i}/$_57.JPG?set_id=880000500F</PictureURL>"
+                for i in state["images"]
+            )
             price = state["price"]
             data = f"""<Item><ItemID>{ID}</ItemID><Title>{state["title"]}</Title><SKU>{state["sku"]}</SKU>
             <Site>US</Site><ListingType>{state["kind"]}</ListingType><Quantity>1</Quantity>

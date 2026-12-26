@@ -110,7 +110,7 @@ _EDITOR = r"""(async () => {
     const gallery=()=>{
         const ids=[...document.querySelectorAll('button[aria-label^="Edit or view photo "]')].map(b=>{
             const src=one(b,'img')?.src || '';
-            return src.match(/^https:\/\/i\.ebayimg\.com\/images\/g\/([a-zA-Z0-9_~-]+)\//)?.[1];
+            return src.match(/^https:\/\/i\.ebayimg\.com\/(?:images\/g\/|00\/s\/[a-zA-Z0-9_+=-]+\/z\/)([a-zA-Z0-9_~-]+)\//)?.[1];
         });
         return ids.length===photoCount() && ids.every(Boolean) && new Set(ids).size===ids.length ? ids : null;
     };

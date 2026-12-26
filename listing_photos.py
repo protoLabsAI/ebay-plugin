@@ -78,7 +78,7 @@ def upload_selected(cfg, item_id, photos):
                     not isinstance(url, str)
                     or not re.fullmatch(r"https://[a-zA-Z0-9.-]+\.ebayimg\.com/[^|\s]+", url)
                     or urlsplit(url).fragment
-                    or not re.fullmatch(r"(?:set_id=[0-9]+)?", urlsplit(url).query)
+                    or not re.fullmatch(r"(?:set_id=[0-9a-fA-F]{1,32})?", urlsplit(url).query)
                 ):
                     raise SellerError("eBay accepted the image but returned an unsupported URL. Do not upload again.")
                 urls.append(url)
