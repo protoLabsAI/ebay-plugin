@@ -301,3 +301,28 @@ def test_stalled_reason_is_private_and_resets_on_recovery(agent, monkeypatch):
     folder.rmdir()
     assert "0 flagged" in review.run(base, True)
     assert relay.status() is None and not issue.exists()
+
+
+def test_held_notice_does_not_mask_subsequent_checker_failure(agent, monkeypatch):
+    paths, relay = agent
+    root = relay.root
+    base = paths.instance_root
+    (base / "config").mkdir()
+    (base / "config/langgraph-config.yaml").write_text("ebay: {deletion_auto_review: true}")
+    relay._save(dict(receipt(1), data={"userId": "incomplete"}))
+    monkeypatch.setattr(relay, "drain", lambda: len(relay._notices("review")))
+    (pending,) = relay._notices("review")
+    os.utime(pending, (1, 1))
+    review.run(base, True)
+    assert relay.status().step == "open-review"
+    unsupported = root.parent / "browser-profile"
+    unsupported.mkdir()
+    with pytest.raises(review.UnexpectedDirectory):
+        review.run(base, True)
+    assert relay.status().step == "retry-screening"
+    unsupported.rmdir()
+    review.run(base, True)
+    assert relay.status().step == "open-review"
+    os.utime(root / "audit.json", (1, 1))
+    assert relay.status().step == "retry-screening"
+    assert pending.is_file()

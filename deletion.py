@@ -203,11 +203,19 @@ class Relay:
                 return ReviewAlert(f"{count} verified eBay deletion notice(s) await manual review.", "open-review")
             # Queue volume changes on every poll. Including it in the warning
             # would reset the operator's dismissal even during the same outage.
+            now = time.time()
             held = _read_summary(self.root, "audit.json").get("incomplete")
+            overdue = any(now - p.lstat().st_mtime >= 900 for p in self._notices("review"))
+            code = _read_summary(self.root, "screen-error.json").get("code")
             if type(held) is int and held > 0:
-                return ReviewAlert(f"The last scan held {held} incomplete notice(s) for private review.", "open-review")
-            if any(time.time() - p.lstat().st_mtime >= 900 for p in self._notices("review")):
-                code = _read_summary(self.root, "screen-error.json").get("code")
+                # Held notices can be old even while the checker runs normally.
+                # A failed or absent job must still offer a retry.
+                recent = now - (self.root / "audit.json").lstat().st_mtime < 900
+                if not overdue or (recent and code is None):
+                    return ReviewAlert(
+                        f"The last scan held {held} incomplete notice(s) for private review.", "open-review"
+                    )
+            if overdue:
                 if code == "directory":
                     reason = "Check for unexpected folders in the eBay data directory, then retry."
                 elif code == "stores":
