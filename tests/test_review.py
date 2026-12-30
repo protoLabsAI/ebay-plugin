@@ -131,7 +131,7 @@ def test_manual_default_silent_nonmatches_and_stalled_job(agent, monkeypatch):
     relay._save(receipt(1))
     monkeypatch.setattr(Relay, "drain", lambda self: len(list((self.root / "review").glob("*.json"))))
     manual = Relay(root, {})
-    assert "1 verified" in manual.status()
+    assert "1 verified" in manual.status().message
 
     base = paths.instance_root
     (base / "config").mkdir()
@@ -143,13 +143,13 @@ def test_manual_default_silent_nonmatches_and_stalled_job(agent, monkeypatch):
     assert relay.status() is None
     (pending,) = (root / "review").glob("*.json")
     os.utime(pending, (1, 1))
-    assert "1 verified" in relay.status()
+    assert relay.status().step == "retry-screening"
     assert "0 flagged" in review.run(base, True)
     assert relay.status() is None
     (paths.store("notes") / "item.md").write_text(r"Shop\u002E2.name")
     relay._save(receipt(2))
     assert "1 flagged" in review.run(base, True)
-    assert "1 unacknowledged possible" in relay.status()
+    assert "1 unacknowledged possible" in relay.status().message
     assert "No pending" in review.run(base, True)
 
 
@@ -225,3 +225,104 @@ def test_quick_list_helpers_are_screened_without_executing_them(agent, monkeypat
     assert run() == (2, 0)
     assert not list((root / "review").glob("*.json"))
     assert json.loads((root / "audit.json").read_text())["cleared"] == 1
+
+
+def test_ruff_cache_does_not_block_or_hide_records(agent):
+    paths, relay = agent
+    cache = relay.root.parent / ".ruff_cache"
+    version = cache / "0.15.10"
+    version.mkdir(parents=True)
+    (cache / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55")
+    (cache / ".gitignore").write_text("*")
+    (version / "123").write_bytes(b"\xff\0stable-1-key")
+    relay._save(receipt(1))
+    relay._save(receipt(2))
+
+    def run():
+        return review.screen(relay.root, review.sources(paths.instance_root, {}, {}))
+
+    unknown = cache / "archive.zip"
+    unknown.touch()
+    with pytest.raises(review.Incomplete):
+        run()
+    unknown.unlink()
+    link = version / "234"
+    link.symlink_to(relay.root / "relay.json")
+    with pytest.raises(review.Incomplete):
+        run()
+    link.unlink()
+    assert run() == (1, 0)
+    assert json.loads((relay.root / "audit.json").read_text())["cleared"] == 1
+    (relay.root.parent / "browser-profile").mkdir()
+    with pytest.raises(review.Incomplete):
+        run()
+
+
+def test_queue_growth_does_not_create_new_warnings_and_held_cases_are_separate(agent, monkeypatch):
+    paths, relay = agent
+    monkeypatch.setattr(relay, "drain", lambda: len(relay._notices("review")))
+    relay._save(receipt(1))
+    for p in relay._notices("review"):
+        os.utime(p, (1, 1))
+    stalled = relay.status()
+    assert stalled.step == "retry-screening"
+    assert "stalled" in stalled.message and str(paths.instance_root) not in stalled.message
+    relay._save(receipt(2))
+    for p in relay._notices("review"):
+        os.utime(p, (1, 1))
+    assert relay.status() == stalled
+    relay._save(dict(receipt(3), data={"userId": "incomplete"}))
+    assert review.screen(relay.root, review.sources(paths.instance_root, {}, {})) == (0, 1)
+    assert relay.status().step == "open-review"
+    assert "incomplete" in relay.status().message
+    relay._save(receipt(4))
+    assert "1 incomplete" in relay.status().message
+
+
+def test_stalled_reason_is_private_and_resets_on_recovery(agent, monkeypatch):
+    paths, relay = agent
+    root = relay.root
+    base = paths.instance_root
+    (base / "config").mkdir()
+    (base / "config/langgraph-config.yaml").write_text("ebay: {deletion_auto_review: true}")
+    folder = root.parent / "private-browser-profile"
+    folder.mkdir()
+    relay._save(receipt(5))
+    monkeypatch.setattr(relay, "drain", lambda: len(relay._notices("review")))
+    (pending,) = relay._notices("review")
+    os.utime(pending, (1, 1))
+    with pytest.raises(review.Incomplete):
+        review.run(base, True)
+    issue = root / "screen-error.json"
+    assert json.loads(issue.read_bytes()) == {"code": "directory"}
+    alert = relay.status()
+    assert "unexpected folders" in alert.message and "private-browser" not in alert.message
+    assert pending.is_file()
+    folder.rmdir()
+    assert "0 flagged" in review.run(base, True)
+    assert relay.status() is None and not issue.exists()
+
+
+def test_held_notice_does_not_mask_subsequent_checker_failure(agent, monkeypatch):
+    paths, relay = agent
+    root = relay.root
+    base = paths.instance_root
+    (base / "config").mkdir()
+    (base / "config/langgraph-config.yaml").write_text("ebay: {deletion_auto_review: true}")
+    relay._save(dict(receipt(1), data={"userId": "incomplete"}))
+    monkeypatch.setattr(relay, "drain", lambda: len(relay._notices("review")))
+    (pending,) = relay._notices("review")
+    os.utime(pending, (1, 1))
+    review.run(base, True)
+    assert relay.status().step == "open-review"
+    unsupported = root.parent / "browser-profile"
+    unsupported.mkdir()
+    with pytest.raises(review.UnexpectedDirectory):
+        review.run(base, True)
+    assert relay.status().step == "retry-screening"
+    unsupported.rmdir()
+    review.run(base, True)
+    assert relay.status().step == "open-review"
+    os.utime(root / "audit.json", (1, 1))
+    assert relay.status().step == "retry-screening"
+    assert pending.is_file()

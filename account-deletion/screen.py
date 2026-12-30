@@ -58,6 +58,10 @@ class Incomplete(Exception):
     """Stop before making any disposition when coverage cannot be established."""
 
 
+class UnexpectedDirectory(Incomplete):
+    kind = "unexpected directory in the eBay store"
+
+
 def private_directory(folder):
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.is_symlink() or not folder.is_dir():
@@ -101,12 +105,27 @@ def _ebay_files(ebay):
             raise Incomplete()
         if path.is_file():
             yield path
+        elif path.name == ".ruff_cache" and path.is_dir():
+            # A linter can populate this beside Merchant's listing helpers.
+            # Include cache bytes in both the scan and the change snapshot.
+            for entry in path.iterdir():
+                if entry.is_symlink():
+                    raise Incomplete()
+                if entry.name in {".gitignore", "CACHEDIR.TAG"} and entry.is_file():
+                    yield entry
+                elif re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}", entry.name) and entry.is_dir():
+                    for record in entry.iterdir():
+                        if record.is_symlink() or not record.name.isdecimal() or not record.is_file():
+                            raise Incomplete()
+                        yield record
+                else:
+                    raise Incomplete()
         elif path.name == "quick-list" and path.is_dir():
             # Local listing helpers can contain saved values. Never execute them.
             yield from _files(path)
         else:
             # Do not descend into arbitrary directories such as browser profiles.
-            raise Incomplete()
+            raise UnexpectedDirectory()
 
 
 def sources(base, cfg, inventory):
@@ -180,6 +199,17 @@ def _contents(path):
         raise Incomplete()
     with path.open("rb") as stream:
         header = stream.read(16)
+    if path.parent.name == ".ruff_cache" and path.name == "CACHEDIR.TAG":
+        if path.read_bytes().strip() != b"Signature: 8a477f597d28d172789f06886806bc55":
+            raise Incomplete()
+        return
+    if (
+        path.parent.parent.name == ".ruff_cache"
+        and re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}", path.parent.name)
+        and name.isdecimal()
+    ):
+        yield path.read_bytes()
+        return
     if header == b"SQLite format 3\0":
         yield from _database(path)
         return
@@ -366,6 +396,8 @@ def screen(root, files, *, config_path=None, config_bytes=None):
     for path in matched:
         path.rename(flagged / path.name)
         totals["flagged"] += 1
+    if invalid:
+        totals["incomplete"] = invalid
     # Preflight private audit storage before clearing any files.
     totals["last_scan_utc"] = datetime.now(UTC).isoformat(timespec="seconds")
     atomic(report, totals)
@@ -381,6 +413,26 @@ def screen(root, files, *, config_path=None, config_bytes=None):
 
 
 def run(base, apply=False):
+    if not apply:
+        return _run(base, False)
+    # Share only a fixed category with the receiver. Never copy a filename,
+    # exception string or identifier into a setup warning.
+    root = base / "ebay" / "account-deletion"
+    issue = root / "screen-error.json"
+    if any(p.is_symlink() for p in (base, root.parent, root, issue)):
+        raise Incomplete()
+    try:
+        result = _run(base, True)
+    except Exception as exc:
+        if root.is_dir():
+            code = "directory" if isinstance(exc, UnexpectedDirectory) else "stores"
+            atomic(issue, {"code": code})
+        raise
+    issue.unlink(missing_ok=True)
+    return result
+
+
+def _run(base, apply):
     root = base / "ebay" / "account-deletion"
     pending = root / "review"
     if any(p.is_symlink() for p in (base, root.parent, root, pending, root / "receiver.lock")):

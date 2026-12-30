@@ -10,12 +10,16 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import inspect
 import json
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -37,6 +41,49 @@ def _decode(value):
 
 class ReviewBusy(Exception):
     """Another receiver or the local screening job owns the queue."""
+
+
+@dataclass(frozen=True)
+class ReviewAlert:
+    message: str
+    step: str
+
+
+def _open_folder(root, name):
+    folder = root / name
+    if name not in {"flagged", "review"} or root.is_symlink() or folder.is_symlink() or not folder.is_dir():
+        return {"ok": False, "message": "The private review folder is unavailable."}
+    try:
+        subprocess.run(["/usr/bin/open", str(folder)], check=True, timeout=5, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return {"ok": False, "message": "Could not open the review folder in Finder."}
+    return {"ok": True, "message": "Opened the private folder in Finder on the Mac."}
+
+
+def _retry_screening(root):
+    # Wake only this instance's existing LaunchAgent. The plugin must never run
+    # a script from its writable store or read the operator's source databases.
+    instance = root.parents[1].name
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", instance):
+        return {"ok": False, "message": "Check the screening job name on the Mac."}
+    job = f"gui/{os.getuid()}/studio.protolabs.{instance}.ebay-review"
+    try:
+        subprocess.run(["/bin/launchctl", "kickstart", job], timeout=5, capture_output=True, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return {"ok": False, "message": "Check that the eBay review LaunchAgent is loaded on the Mac."}
+    return {"ok": True, "message": "Requested a fresh local scan. Merchant will refresh the warning automatically."}
+
+
+def _read_summary(root, name):
+    audit = root / name
+    try:
+        if not audit.is_symlink() and audit.is_file() and audit.stat().st_size <= 4096:
+            data = json.loads(audit.read_bytes())
+            if isinstance(data, dict):
+                return data
+    except (ValueError, OSError):
+        pass
+    return {}
 
 
 class Relay:
@@ -144,18 +191,38 @@ class Relay:
                 ack = notice.with_suffix(".ack")
                 if ack.is_symlink() or not ack.is_file():
                     flagged += 1
-            if self.cfg.get("deletion_auto_review") is True and count:
-                # Let the separate scheduled checker run before reporting a backlog.
-                count = sum(time.time() - p.lstat().st_mtime >= 900 for p in self._notices("review"))
             if flagged:
-                return (
-                    f"eBay deletions: {flagged} unacknowledged possible match(es), {count} pending review. "
-                    f"Compare identifiers in {self.root / 'flagged'} with your saved records privately. "
-                    "To mute one reminder, create an empty .ack file beside the .json with the same base name. "
-                    "Review is still required."
+                return ReviewAlert(
+                    f"{flagged} unacknowledged possible account match(es). Compare the flagged identifiers "
+                    "privately with your saved records before taking action.",
+                    "open-flagged",
                 )
-            if count:
-                return f"{count} verified eBay deletion notice(s) need review in {self.root / 'review'}."
+            if not count:
+                return None
+            if self.cfg.get("deletion_auto_review") is not True:
+                return ReviewAlert(f"{count} verified eBay deletion notice(s) await manual review.", "open-review")
+            # Queue volume changes on every poll. Including it in the warning
+            # would reset the operator's dismissal even during the same outage.
+            now = time.time()
+            held = _read_summary(self.root, "audit.json").get("incomplete")
+            overdue = any(now - p.lstat().st_mtime >= 900 for p in self._notices("review"))
+            code = _read_summary(self.root, "screen-error.json").get("code")
+            if type(held) is int and held > 0:
+                # Held notices can be old even while the checker runs normally.
+                # A failed or absent job must still offer a retry.
+                recent = now - (self.root / "audit.json").lstat().st_mtime < 900
+                if not overdue or (recent and code is None):
+                    return ReviewAlert(
+                        f"The last scan held {held} incomplete notice(s) for private review.", "open-review"
+                    )
+            if overdue:
+                if code == "directory":
+                    reason = "Check for unexpected folders in the eBay data directory, then retry."
+                elif code == "stores":
+                    reason = "Check local files and permissions, then retry."
+                else:
+                    reason = "Retry the local check or inspect the scheduled job."
+                return ReviewAlert(f"Automatic deletion screening has stalled. {reason}", "retry-screening")
             return None
 
     def drain(self):
@@ -182,30 +249,84 @@ def register_relay(registry, cfg):
     root = sdk.plugin_store(plugin_id=registry.plugin_id) / "account-deletion"
     if not (root / "relay.json").exists():
         return
+    report = registry.report_setup_gap
+    actions = "action" in inspect.signature(report).parameters
+
+    def show(message, action=None):
+        if actions and message and action:
+            report("deletion", message, action=action)
+        else:
+            report("deletion", message)
+
+    settings = {"kind": "plugin_config", "label": "Open eBay settings", "fields": ["client_id", "client_secret"]}
     if not (cfg.get("client_id") and cfg.get("client_secret")):
-        registry.report_setup_gap(
-            "deletion", "Enter production App ID and Cert ID to verify queued eBay deletion notices."
-        )
+        show("Enter production App ID and Cert ID to verify queued eBay deletion notices.", settings)
         return
     relay = Relay(root, cfg)
     stop = asyncio.Event()
+    refresh = asyncio.Event()
+    loop = None
+    current_step = None
+    labels = {}
+    register = getattr(registry, "register_setup_step", None)
+    if actions and register and sys.platform == "darwin":
+        register("open-flagged", lambda: _open_folder(root, "flagged"))
+        register("open-review", lambda: _open_folder(root, "review"))
+        labels.update({"open-flagged": "Open matches on Mac", "open-review": "Open review on Mac"})
+
+        def retry():
+            if stop.is_set() or loop is None:
+                return {"ok": False, "message": "Wait for Merchant to finish starting, then retry."}
+            result = _retry_screening(root)
+            if result["ok"]:
+                # Give launchd time to acquire the queue lock. ReviewBusy below
+                # keeps checking until the independent checker releases it.
+                if current_step == "retry-screening":
+                    show("Waiting for the local deletion check to finish…")
+                    result["pending"] = True
+                loop.call_soon_threadsafe(loop.call_later, 5, refresh.set)
+            return result
+
+        if cfg.get("deletion_auto_review") is True:
+            register("retry-screening", retry)
+            labels["retry-screening"] = "Retry screening"
 
     async def poll():
+        nonlocal loop, current_step
+        loop = asyncio.get_running_loop()
         while not stop.is_set():
+            delay = 300
             try:
-                message = await asyncio.to_thread(relay.status)
+                alert = await asyncio.to_thread(relay.status)
             except ReviewBusy:
-                # Preserve the last status until we can inspect the queue again.
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=15)
-                continue
+                delay = 15
             except sqlite3.Error:
-                message = "Could not access the local eBay deletion queue. Check storage and permissions. Will retry."
+                current_step = None
+                if not stop.is_set():
+                    show("Could not access the local eBay deletion queue. Check storage and permissions. Will retry.")
             except Exception:
-                message = "Could not verify the eBay deletion inbox. Check connectivity and production app credentials. Will retry."
-            if not stop.is_set():
-                registry.report_setup_gap("deletion", message)
+                current_step = None
+                if not stop.is_set():
+                    show(
+                        "Could not verify the eBay deletion inbox. Check connectivity and production app credentials. Will retry.",
+                        settings,
+                    )
+            else:
+                if not stop.is_set():
+                    current_step = alert.step if alert else None
+                    if alert and alert.step in labels:
+                        show(alert.message, {"kind": "plugin_setup", "step": alert.step, "label": labels[alert.step]})
+                    elif alert and alert.step in {"open-flagged", "open-review"}:
+                        folder = root / alert.step.removeprefix("open-")
+                        show(f"{alert.message} Open {folder} privately.")
+                    else:
+                        show(alert.message if alert else None)
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=300)
+                await asyncio.wait_for(refresh.wait(), timeout=delay)
+            refresh.clear()
 
-    registry.register_surface(lambda: asyncio.create_task(poll()), stop=stop.set, name="ebay-account-deletion")
+    def shutdown():
+        stop.set()
+        refresh.set()
+
+    registry.register_surface(lambda: asyncio.create_task(poll()), stop=shutdown, name="ebay-account-deletion")
